@@ -54,9 +54,19 @@
 
 ---
 
+## What changed
+
+- **Authentication.** Set an application password and a random signing key before startup. The API validates sessions independently, throttles failed login attempts, and limits request sizes. Upgrading from an older local build or changing either credential requires users to sign in again.
+- **Scrubbing and restoration.** The scrubber covers more credential formats, IPv6 endpoints, and truncated private keys. Browser-local scrubbing is the default. It fetches custom terms separately, and sends the input to the server only when history saving is enabled. Restoration uses the selected dictionary in the browser. De-AI cleanup preserves code blocks and URL paths.
+- **History and deployment.** History is paginated and fetches full text only for the selected record. The container runs as a non-root user and initializes SQLite with restrictive file permissions. The same SQLite schema is used, and a startup smoke test verifies that legacy records and custom terms remain usable.
+
+Pimento has been tested locally, including a container build and HTTP verification in Podman and browser checks at desktop and mobile widths. This repository does not have a production deployment.
+
+---
+
 ## 🚀 Quick Start with Docker Compose
 
-Run Pimento on your home server in seconds:
+Start Pimento locally with Docker Compose:
 
 1. Clone the repository:
    ```bash
@@ -77,12 +87,18 @@ Run Pimento on your home server in seconds:
 
 3. Launch with Docker Compose:
    ```bash
-   docker compose up -d
+   docker compose up -d --build
    ```
 
-4. Open the HTTPS address of your reverse proxy to Pimento. For local testing, use `http://localhost:3000`:
+4. Open `http://localhost:3000` (or use the port you set in `.env`):
    - Enter your `APP_PASSWORD`.
    - Check **"Remember me for 30 days"** to bypass login on future visits.
+
+---
+
+## First production deployment
+
+Put Pimento behind an HTTPS reverse proxy and restrict direct access to the app port. Set deployment-specific credentials through your environment or a protected `.env` file. If you reuse a local SQLite volume, back it up before starting the updated container. After startup, verify login, redaction, and one saved record through the HTTPS URL.
 
 ---
 
@@ -92,7 +108,7 @@ Run Pimento on your home server in seconds:
 |---|---|---|
 | `APP_PASSWORD` | Required | Admin password required to access the web interface. |
 | `AUTH_SECRET` | Required | Random session signing key of at least 32 bytes. |
-| `DATABASE_URL` | `file:/app/data/pimento.db` (Docker) or `file:./dev.db` (local) | SQLite database connection string. |
+| `DATABASE_URL` | `file:/app/data/pimento.db` (Compose). Local setup uses the value in `.env`. | SQLite database connection string. |
 | `PORT` | `3000` | Port exposed by the application server. |
 
 ---
