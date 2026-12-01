@@ -1,0 +1,20 @@
+services:
+  pimento:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: pimento
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      - DATABASE_URL=file:/app/data/pimento.db
+      - APP_PASSWORD=${APP_PASSWORD:-changeme}
+      - AUTH_SECRET=${AUTH_SECRET:-pimento-default-session-secret-change-in-production}
+      - NODE_ENV=production
+    volumes:
+      - pimento_data:/app/data
+
+volumes:
+  pimento_data:
+    driver: local

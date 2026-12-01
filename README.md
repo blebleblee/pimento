@@ -1,36 +1,89 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# 🌶️ Pimento — Sensitive Data Scrubber
 
-## Getting Started
+> A lightweight, self-hosted web application to sanitize sensitive customer data (IPs, hostnames, usernames, emails, API keys) from logs and reports before sharing on Jira, AI portals, or public channels.
 
-First, run the development server:
+---
+
+## ✨ Features
+
+- **🛡️ Multi-Entity Obfuscation:**
+  - **IP Addresses:** Consistent masking for IPv4 & IPv6 with optional port numbers (e.g. `192.168.1.50:8080` → `[IP_1]`).
+  - **Emails:** Mask addresses consistently (e.g. `john@acme.com` → `[EMAIL_1]`).
+  - **Hostnames & FQDNs:** Masks internal domains (`*.internal`, `*.corp`, `*.local`, etc.) while preserving public reference domains.
+  - **Usernames & Paths:** Masks Linux paths (`/home/username`), macOS paths (`/Users/username`), Windows paths (`C:\Users\username`), and common log key-value pairs (`user="jdoe"`).
+  - **Secrets & Credentials:** Bearer tokens, JWTs, AWS Access Keys, private key PEM blocks, and password assignments.
+  - **Custom Terms:** Easily define company names, client names, or project codenames to always sanitize.
+- **🔄 Consistent Pseudonymization:** The same entity is always replaced with the identical token throughout the entire log, preserving log flow and debuggability.
+- **↩️ Reverse De-obfuscator:** When AI or teammates reply using synthetic tokens (e.g. *"The issue is [USER_1] cannot reach [HOST_1]"*), paste it back to restore the original confidential values instantly.
+- **📋 Instant Clipboard Integration & Hotkeys:**
+  - Automatic copy to clipboard with clear feedback toasts.
+  - Quick hotkey: <kbd>Cmd</kbd>/<kbd>Ctrl</kbd> + <kbd>Enter</kbd> to scrub & copy immediately.
+- **🔍 Searchable Persistent History:**
+  - Automatically records previous scrub sessions with date, time, and entity counts.
+  - Search by snippet text, title, or token.
+  - Inspect side-by-side original vs. scrubbed text with full dictionary review.
+- **🔒 Password Protected with "Remember Me":**
+  - Simple server-side password access via `APP_PASSWORD`.
+  - Check "Remember me for 30 days" to jump straight into the paste window on every visit.
+- **⚡ Lightweight & Self-Contained:** Zero external API calls, runs on SQLite embedded in Docker Compose with low resource usage (~40MB RAM).
+
+---
+
+## 🚀 Quick Start with Docker Compose
+
+Run Pimento on your home server in seconds:
+
+1. Clone or copy the repo to your server:
+   ```bash
+   git clone <repo-url> pimento
+   cd pimento
+   ```
+
+2. Create your `.env` file (or use defaults):
+   ```bash
+   cp .env.example .env
+   ```
+   Edit `.env` to set your desired password:
+   ```env
+   APP_PASSWORD="your-strong-password"
+   AUTH_SECRET="random-string-used-to-sign-session-cookies"
+   PORT=3000
+   ```
+
+3. Launch with Docker Compose:
+   ```bash
+   docker compose up -d
+   ```
+
+4. Open your browser at `http://<your-server-ip>:3000`:
+   - Enter your `APP_PASSWORD`.
+   - Check **"Remember me for 30 days"** to bypass login on future visits.
+
+---
+
+## 🛠️ Local Development
 
 ```bash
+# Install dependencies
+npm install
+
+# Initialize local SQLite database
+npx prisma db push
+
+# Run development server
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+
+# Run unit tests
+npm test
+
+# Build for production
+npm run build
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+---
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## 📁 Data Persistence & Backups
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+All history records and custom terms are saved in a single SQLite database file:
+- In Docker: Stored in the `pimento_data` volume at `/app/data/pimento.db`.
+- To backup: Simply copy `pimento.db` from your data volume.

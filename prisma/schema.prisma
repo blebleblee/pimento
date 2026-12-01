@@ -1,0 +1,27 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model ObfuscationRecord {
+  id             String   @id @default(cuid())
+  title          String?
+  originalText   String
+  obfuscatedText String
+  mapping        String   // JSON map of { "[TOKEN]": "original_value" }
+  stats          String?  // JSON summary of entities detected { "IP": 2, ... }
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+model CustomTerm {
+  id          String   @id @default(cuid())
+  term        String   @unique
+  replacement String?  // Optional override, e.g. "[CLIENT_CORP]"
+  category    String   @default("CUSTOM")
+  createdAt   DateTime @default(now())
+}
