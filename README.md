@@ -121,6 +121,15 @@ npx tsc --noEmit
 npm run build
 ```
 
+Run the production smoke checks with Node.js 22 after building:
+
+```bash
+npm exec -- playwright install chromium
+npm run test:smoke
+```
+
+The smoke checks start a loopback server and populate a temporary SQLite database from a legacy fixture. The Gitea workflow runs these checks alongside lint, unit tests, and the production build.
+
 ---
 
 ## 📁 Data Persistence & Backups
