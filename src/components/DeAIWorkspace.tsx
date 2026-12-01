@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   Sparkles,
   Copy,
@@ -14,10 +14,15 @@ import {
   Code2,
   Columns,
   Rows,
+  Upload,
+  Download,
+  GripHorizontal,
+  RotateCcw,
 } from "lucide-react";
 import { cleanAiResponse } from "@/lib/deai";
 import { htmlToMarkdown } from "@/lib/htmlToMarkdown";
 import { deobfuscateText } from "@/lib/obfuscator";
+import { useResizable } from "@/lib/useResizable";
 
 const SAMPLE_AI_OUTPUT = `Certainly! Here is the summary of the production incident:
 
@@ -67,6 +72,29 @@ export function DeAIWorkspace() {
   // Sessions for token de-obfuscation
   const [recentRecords, setRecentRecords] = useState<RecordOption[]>([]);
   const [selectedRecordId, setSelectedRecordId] = useState<string>("");
+
+  // Drag and drop state
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Resizable split and height hook
+  const {
+    splitRatio,
+    paneHeight,
+    containerRef,
+    isResizingSplit,
+    onSplitResizeStart,
+    onHeightResizeStart,
+    resetPanes,
+  } = useResizable({
+    initialRatio: 50,
+    minRatio: 25,
+    maxRatio: 75,
+    initialHeight: 660,
+    minHeight: 380,
+    maxHeight: 1200,
+    storageKey: "pimento_layout_deai",
+  });
 
   useEffect(() => {
     fetch("/api/records?limit=20")
@@ -123,6 +151,17 @@ export function DeAIWorkspace() {
     }
   };
 
+  const downloadCleanOutput = () => {
+    if (!outputText) return;
+    const blob = new Blob([outputText], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "deai-cleaned-response.txt";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   // Intercept paste event to extract rich HTML from Gemini/ChatGPT and convert to clean Markdown
   const handlePasteEvent = (e: React.ClipboardEvent) => {
     const html = e.clipboardData.getData("text/html");
@@ -168,11 +207,42 @@ export function DeAIWorkspace() {
     }
   };
 
-  const paneHeightClass = layoutMode === "stacked" ? "h-[440px]" : "h-[660px]";
+  // File drag & drop handling
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingFile(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingFile(false);
+  };
+
+  const handleDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingFile(false);
+
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      const file = e.dataTransfer.files[0];
+      const text = await file.text();
+      setInputText(text);
+    }
+  };
+
+  const handleFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files.length > 0) {
+      const file = e.target.files[0];
+      const text = await file.text();
+      setInputText(text);
+    }
+  };
 
   return (
-    <div className="max-w-[1920px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-      {/* Top Controls Toolbar matching Obfuscator */}
+    <div className="max-w-[1920px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5">
+      {/* Top Controls Toolbar */}
       <div className="bg-[#141822] border border-gray-800/80 rounded-2xl px-4 py-3 shadow-lg shadow-black/40 flex flex-wrap items-center justify-between gap-3">
         {/* Cleaning Rule Toggles */}
         <div className="flex flex-wrap items-center gap-2">
@@ -263,49 +333,92 @@ export function DeAIWorkspace() {
           )}
         </div>
 
-        {/* Layout Switcher (Exact match with Obfuscator) */}
-        <div className="flex items-center gap-1 bg-[#0b0d13] p-1 rounded-xl border border-gray-800 text-xs font-medium">
+        {/* Right Side Options & Layout Switcher */}
+        <div className="flex items-center gap-2">
+          {/* Reset Pane Dimensions */}
           <button
-            onClick={() => setLayoutMode("split")}
-            title="Side by Side (Columns)"
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition cursor-pointer ${
-              layoutMode === "split"
-                ? "bg-emerald-600 text-white shadow-sm"
-                : "text-gray-400 hover:text-white"
-            }`}
+            onClick={resetPanes}
+            title="Reset Panes to Default Dimensions (50/50, 660px)"
+            className="p-1.5 rounded-xl border border-gray-800 text-gray-400 hover:text-white hover:bg-gray-800/60 transition cursor-pointer"
           >
-            <Columns className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Side by Side</span>
+            <RotateCcw className="w-3.5 h-3.5" />
           </button>
 
-          <button
-            onClick={() => setLayoutMode("stacked")}
-            title="Stacked (One window Up, one Down)"
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition cursor-pointer ${
-              layoutMode === "stacked"
-                ? "bg-emerald-600 text-white shadow-sm"
-                : "text-gray-400 hover:text-white"
-            }`}
-          >
-            <Rows className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Stacked (Up/Down)</span>
-          </button>
+          {/* Layout Mode Switcher */}
+          <div className="flex items-center gap-1 bg-[#0b0d13] p-1 rounded-xl border border-gray-800 text-xs font-medium">
+            <button
+              onClick={() => setLayoutMode("split")}
+              title="Side by Side (Columns)"
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                layoutMode === "split"
+                  ? "bg-emerald-600 text-white shadow-sm"
+                  : "text-gray-400 hover:text-white"
+              }`}
+            >
+              <Columns className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Side by Side</span>
+            </button>
+
+            <button
+              onClick={() => setLayoutMode("stacked")}
+              title="Stacked (One window Up, one Down)"
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                layoutMode === "stacked"
+                  ? "bg-emerald-600 text-white shadow-sm"
+                  : "text-gray-400 hover:text-white"
+              }`}
+            >
+              <Rows className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Stacked</span>
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Mirrored Dual Panes: Grid (Split) or Stacked (Up / Down) */}
+      {/* Hidden file input */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".txt,.md,.log"
+        className="hidden"
+        onChange={handleFileInputChange}
+      />
+
+      {/* Dual Panes: Grid (Split) or Stacked */}
       <div
+        ref={containerRef}
+        style={
+          {
+            "--split-left": `${splitRatio}%`,
+            "--split-right": `${100 - splitRatio}%`,
+          } as React.CSSProperties
+        }
         className={
           layoutMode === "stacked"
             ? "flex flex-col gap-6"
-            : "grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch"
+            : "flex flex-col lg:flex-row items-stretch relative gap-4 lg:gap-0"
         }
       >
         {/* Left / Top Pane: Input with View Switcher */}
         <div
+          style={{ height: `${paneHeight}px` }}
+          className={`bg-[#141822] border border-gray-800/80 rounded-2xl flex flex-col shadow-xl shadow-black/40 overflow-hidden relative ${
+            layoutMode === "split" ? "w-full lg:w-[calc(var(--split-left)-6px)] lg:flex-none" : "w-full"
+          }`}
           onPaste={handlePasteEvent}
-          className={`bg-[#141822] border border-gray-800/80 rounded-2xl flex flex-col shadow-xl shadow-black/40 overflow-hidden ${paneHeightClass}`}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
         >
+          {/* Drag & drop visual overlay */}
+          {isDraggingFile && (
+            <div className="absolute inset-0 z-30 bg-emerald-950/80 border-2 border-dashed border-emerald-400 rounded-2xl flex flex-col items-center justify-center pointer-events-none backdrop-blur-sm animate-fadeIn">
+              <Upload className="w-12 h-12 text-emerald-400 animate-bounce mb-2" />
+              <p className="text-emerald-200 font-semibold text-sm">Drop file to clean</p>
+              <p className="text-emerald-400/80 text-xs">Supports .txt and .md files</p>
+            </div>
+          )}
+
           {/* Header */}
           <div className="h-14 px-5 border-b border-gray-800/80 flex items-center justify-between bg-[#11141c] flex-shrink-0">
             {/* View Switcher: Formatted MD by default */}
@@ -345,12 +458,21 @@ export function DeAIWorkspace() {
               </button>
 
               <button
+                onClick={() => fileInputRef.current?.click()}
+                title="Upload text or markdown file"
+                className="flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg bg-gray-800/60 hover:bg-gray-800 text-gray-300 hover:text-white border border-gray-700/60 transition cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5 text-teal-400" />
+                <span className="text-[11px] hidden sm:inline">Upload</span>
+              </button>
+
+              <button
                 onClick={pasteInput}
                 title="Paste from clipboard"
                 className="flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg bg-gray-800/60 hover:bg-gray-800 text-gray-300 hover:text-white border border-gray-700/60 transition cursor-pointer"
               >
                 <ClipboardPaste className="w-3.5 h-3.5 text-emerald-400" />
-                <span className="text-[11px]">Paste</span>
+                <span className="text-[11px] hidden sm:inline">Paste</span>
               </button>
 
               <button
@@ -359,7 +481,7 @@ export function DeAIWorkspace() {
                 className="flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg bg-gray-800/60 hover:bg-gray-800 text-gray-300 hover:text-white border border-gray-700/60 transition cursor-pointer"
               >
                 <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                <span className="text-[11px]">Sample</span>
+                <span className="text-[11px] hidden sm:inline">Sample</span>
               </button>
 
               {inputText && (
@@ -415,14 +537,33 @@ export function DeAIWorkspace() {
 
           {/* Footer */}
           <div className="h-14 px-5 border-t border-gray-800/80 bg-[#11141c] flex items-center justify-between flex-shrink-0 text-xs text-gray-400 font-mono">
-            <span>{inputText.length} chars</span>
-            <span>{leftView === "preview" ? "Formatted View (Default)" : "Raw Markdown Editor"}</span>
+            <span>{inputText.length.toLocaleString()} chars</span>
+            <span>{leftView === "preview" ? "Formatted View" : "Raw Markdown Editor"}</span>
           </div>
         </div>
 
+        {/* Draggable Vertical Divider Handle */}
+        {layoutMode === "split" && (
+          <div
+            onMouseDown={onSplitResizeStart}
+            onTouchStart={onSplitResizeStart}
+            title="Drag horizontally to resize columns"
+            className="hidden lg:flex items-center justify-center w-3 cursor-col-resize group select-none transition-all z-20 hover:w-3"
+          >
+            <div
+              className={`w-1 h-14 rounded-full transition-colors ${
+                isResizingSplit ? "bg-emerald-400 h-24" : "bg-gray-700/80 group-hover:bg-emerald-500"
+              }`}
+            />
+          </div>
+        )}
+
         {/* Right / Bottom Pane: Human Clean Output (Exact Mirror) */}
         <div
-          className={`bg-[#141822] border border-gray-800/80 rounded-2xl flex flex-col shadow-xl shadow-black/40 overflow-hidden ${paneHeightClass}`}
+          style={{ height: `${paneHeight}px` }}
+          className={`bg-[#141822] border border-gray-800/80 rounded-2xl flex flex-col shadow-xl shadow-black/40 overflow-hidden ${
+            layoutMode === "split" ? "w-full lg:w-[calc(var(--split-right)-6px)] lg:flex-none" : "w-full"
+          }`}
         >
           {/* Header */}
           <div className="h-14 px-5 border-b border-gray-800/80 flex items-center justify-between bg-[#11141c] flex-shrink-0">
@@ -496,31 +637,59 @@ export function DeAIWorkspace() {
           {/* Footer */}
           <div className="h-14 px-5 border-t border-gray-800/80 bg-[#11141c] flex items-center justify-between flex-shrink-0">
             <span className="text-xs text-gray-500 font-mono">
-              {outputText.length} chars • Markdown stripped
+              {outputText.length.toLocaleString()} chars • Cleaned
             </span>
 
-            <button
-              onClick={copyForEmail}
-              disabled={!outputText}
-              className={`px-5 py-2 rounded-xl font-medium text-xs transition-all shadow-lg flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                copied
-                  ? "bg-teal-600 text-white shadow-teal-950/60 ring-2 ring-teal-400/40"
-                  : "bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-950/50"
-              }`}
-            >
-              {copied ? (
-                <>
-                  <Check className="w-4 h-4 text-emerald-100" />
-                  <span>Copied to Clipboard!</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-4 h-4 text-emerald-200" />
-                  <span>Copy for Email</span>
-                </>
+            <div className="flex items-center gap-2">
+              {outputText && (
+                <button
+                  onClick={downloadCleanOutput}
+                  title="Download clean text (.txt)"
+                  className="px-2.5 py-2 rounded-xl border border-gray-700/80 bg-gray-800/80 hover:bg-gray-700 text-gray-300 hover:text-white text-xs font-medium transition flex items-center gap-1 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 text-teal-400" />
+                  <span className="hidden sm:inline">Download</span>
+                </button>
               )}
-            </button>
+
+              <button
+                onClick={copyForEmail}
+                disabled={!outputText}
+                className={`px-5 py-2 rounded-xl font-medium text-xs transition-all shadow-lg flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                  copied
+                    ? "bg-teal-600 text-white shadow-teal-950/60 ring-2 ring-teal-400/40"
+                    : "bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-950/50"
+                }`}
+              >
+                {copied ? (
+                  <>
+                    <Check className="w-4 h-4 text-emerald-100" />
+                    <span>Copied to Clipboard!</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-4 h-4 text-emerald-200" />
+                    <span>Copy for Email</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
+        </div>
+      </div>
+
+      {/* Workspace Height Drag Resize Handle */}
+      <div
+        onMouseDown={onHeightResizeStart}
+        onTouchStart={onHeightResizeStart}
+        title="Drag up/down to adjust workspace height"
+        className="w-full flex items-center justify-center py-2 cursor-row-resize group select-none hover:bg-gray-800/20 rounded-xl transition"
+      >
+        <div className="flex items-center gap-2 text-gray-600 group-hover:text-emerald-400 transition-colors text-[11px] font-mono">
+          <GripHorizontal className="w-4 h-4" />
+          <span className="opacity-0 group-hover:opacity-100 transition-opacity">
+            Drag to resize workspace height ({paneHeight}px)
+          </span>
         </div>
       </div>
     </div>

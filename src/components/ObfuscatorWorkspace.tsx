@@ -16,8 +16,16 @@ import {
   Tag,
   Columns,
   Rows,
+  Upload,
+  Download,
+  GripHorizontal,
+  RotateCcw,
+  ShieldOff,
+  AlertCircle,
+  FileText,
 } from "lucide-react";
-import { ObfuscationResult } from "@/lib/obfuscator";
+import { ObfuscationResult, obfuscateText } from "@/lib/obfuscator";
+import { useResizable } from "@/lib/useResizable";
 
 interface ObfuscatorWorkspaceProps {
   onRecordSaved?: () => void;
@@ -58,14 +66,57 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
   const [maskMacs, setMaskMacs] = useState(true);
   const [useCustomTerms, setUseCustomTerms] = useState(true);
 
+  // Storage / Privacy options
+  const [saveToHistory, setSaveToHistory] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Drag and drop state
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
   // Optional custom title
   const [title, setTitle] = useState("");
   const [showTitleInput, setShowTitleInput] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
+  // Resizable split and height hook
+  const {
+    splitRatio,
+    paneHeight,
+    containerRef,
+    isResizingSplit,
+    isResizingHeight,
+    onSplitResizeStart,
+    onHeightResizeStart,
+    resetPanes,
+  } = useResizable({
+    initialRatio: 50,
+    minRatio: 25,
+    maxRatio: 75,
+    initialHeight: 660,
+    minHeight: 380,
+    maxHeight: 1200,
+    storageKey: "pimento_layout_obfuscator",
+  });
+
+  const getScrubConfig = () => ({
+    maskIps,
+    maskEmails,
+    maskHostnames,
+    maskUsers,
+    maskSecrets,
+    maskDbUrls,
+    maskUuids,
+    maskMacs,
+    useCustomTerms,
+  });
+
   const handleObfuscate = async (autoCopy = false) => {
     if (!inputText.trim()) return;
     setLoading(true);
+    setErrorMessage(null);
+
+    const config = getScrubConfig();
 
     try {
       const res = await fetch("/api/obfuscate", {
@@ -74,31 +125,43 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
         body: JSON.stringify({
           text: inputText,
           title: title.trim() || undefined,
-          config: {
-            maskIps,
-            maskEmails,
-            maskHostnames,
-            maskUsers,
-            maskSecrets,
-            maskDbUrls,
-            maskUuids,
-            maskMacs,
-            useCustomTerms,
-          },
-          saveRecord: true,
+          config,
+          saveRecord: saveToHistory,
         }),
       });
 
-      const data = await res.json();
-      if (res.ok && data.result) {
-        setResult(data.result);
-        if (autoCopy) {
-          await copyToClipboard(data.result.obfuscatedText);
+      if (res.ok) {
+        const data = await res.json();
+        if (data.result) {
+          setResult(data.result);
+          if (autoCopy) {
+            await copyToClipboard(data.result.obfuscatedText);
+          }
+          if (saveToHistory && onRecordSaved) {
+            onRecordSaved();
+          }
+          return;
         }
-        if (onRecordSaved) onRecordSaved();
       }
-    } catch (err) {
-      console.error("Obfuscation error:", err);
+
+      // If server returned an error (e.g. payload too large or database issue),
+      // seamlessly fallback to client-side obfuscation so user is never blocked!
+      console.warn("Server API returned non-OK status. Falling back to local browser scrubbing.");
+      const localResult = obfuscateText(inputText, config);
+      setResult(localResult);
+      setErrorMessage("Notice: Text was scrubbed locally in your browser (not saved to database).");
+      if (autoCopy) {
+        await copyToClipboard(localResult.obfuscatedText);
+      }
+    } catch (err: unknown) {
+      console.warn("Network/API error during obfuscation. Executing local browser scrubbing:", err);
+      // Fallback locally
+      const localResult = obfuscateText(inputText, config);
+      setResult(localResult);
+      setErrorMessage("Scrubbed locally in offline mode.");
+      if (autoCopy) {
+        await copyToClipboard(localResult.obfuscatedText);
+      }
     } finally {
       setLoading(false);
     }
@@ -128,6 +191,73 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
     }
   };
 
+  // File drag & drop handling
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingFile(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingFile(false);
+  };
+
+  const handleDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingFile(false);
+
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      const file = e.dataTransfer.files[0];
+      const text = await file.text();
+      setInputText(text);
+      if (!title) {
+        setTitle(file.name);
+        setShowTitleInput(true);
+      }
+    }
+  };
+
+  const handleFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files.length > 0) {
+      const file = e.target.files[0];
+      const text = await file.text();
+      setInputText(text);
+      if (!title) {
+        setTitle(file.name);
+        setShowTitleInput(true);
+      }
+    }
+  };
+
+  // Download sanitized text file
+  const downloadSanitizedText = () => {
+    if (!result?.obfuscatedText) return;
+    const blob = new Blob([result.obfuscatedText], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `sanitized-${title ? title.replace(/\s+/g, "_") : "log"}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  // Export mapping dictionary as JSON
+  const exportDictionaryJson = () => {
+    if (!result?.mapping) return;
+    const blob = new Blob([JSON.stringify(result.mapping, null, 2)], {
+      type: "application/json;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `mapping-${title ? title.replace(/\s+/g, "_") : "dictionary"}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   // Keyboard shortcut: Cmd/Ctrl + Enter
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -150,16 +280,15 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
     maskMacs,
     useCustomTerms,
     title,
+    saveToHistory,
   ]);
 
   const totalReplacements = result
     ? Object.values(result.stats || {}).reduce((acc, c) => acc + c, 0)
     : 0;
 
-  const paneHeightClass = layoutMode === "stacked" ? "h-[440px]" : "h-[660px]";
-
   return (
-    <div className="max-w-[1920px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+    <div className="max-w-[1920px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5">
       {/* Top Controls Toolbar */}
       <div className="bg-[#141822] border border-gray-800/80 rounded-2xl px-4 py-3 shadow-lg shadow-black/40 flex flex-wrap items-center justify-between gap-3">
         {/* Rules Buttons */}
@@ -199,48 +328,130 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
           ))}
         </div>
 
-        {/* Layout Switcher */}
-        <div className="flex items-center gap-1 bg-[#0b0d13] p-1 rounded-xl border border-gray-800 text-xs font-medium">
+        {/* Right Side Options & Layout Switcher */}
+        <div className="flex items-center gap-2">
+          {/* Incognito / History Toggle */}
           <button
-            onClick={() => setLayoutMode("split")}
-            title="Side by Side (Columns)"
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition cursor-pointer ${
-              layoutMode === "split"
-                ? "bg-emerald-600 text-white shadow-sm"
-                : "text-gray-400 hover:text-white"
+            onClick={() => setSaveToHistory(!saveToHistory)}
+            title={saveToHistory ? "History Saving Active (Click to disable)" : "Incognito Mode (Not saved to DB)"}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition cursor-pointer ${
+              saveToHistory
+                ? "bg-gray-800/60 border-gray-700/60 text-gray-400 hover:text-white"
+                : "bg-amber-500/10 border-amber-500/30 text-amber-300 shadow-sm"
             }`}
           >
-            <Columns className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Side by Side</span>
+            {saveToHistory ? (
+              <>
+                <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                <span className="hidden sm:inline">Save to History</span>
+              </>
+            ) : (
+              <>
+                <ShieldOff className="w-3.5 h-3.5 text-amber-400" />
+                <span>Incognito (No DB)</span>
+              </>
+            )}
           </button>
 
+          {/* Reset Pane Sizes */}
           <button
-            onClick={() => setLayoutMode("stacked")}
-            title="Stacked (One window Up, one Down)"
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition cursor-pointer ${
-              layoutMode === "stacked"
-                ? "bg-emerald-600 text-white shadow-sm"
-                : "text-gray-400 hover:text-white"
-            }`}
+            onClick={resetPanes}
+            title="Reset Panes to Default Dimensions (50/50, 660px)"
+            className="p-1.5 rounded-xl border border-gray-800 text-gray-400 hover:text-white hover:bg-gray-800/60 transition cursor-pointer"
           >
-            <Rows className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Stacked (Up/Down)</span>
+            <RotateCcw className="w-3.5 h-3.5" />
           </button>
+
+          {/* Layout Mode Switcher */}
+          <div className="flex items-center gap-1 bg-[#0b0d13] p-1 rounded-xl border border-gray-800 text-xs font-medium">
+            <button
+              onClick={() => setLayoutMode("split")}
+              title="Side by Side (Columns)"
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                layoutMode === "split"
+                  ? "bg-emerald-600 text-white shadow-sm"
+                  : "text-gray-400 hover:text-white"
+              }`}
+            >
+              <Columns className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Side by Side</span>
+            </button>
+
+            <button
+              onClick={() => setLayoutMode("stacked")}
+              title="Stacked (One window Up, one Down)"
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                layoutMode === "stacked"
+                  ? "bg-emerald-600 text-white shadow-sm"
+                  : "text-gray-400 hover:text-white"
+              }`}
+            >
+              <Rows className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Stacked</span>
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Mirrored Dual Panes: Grid (Split) or Stacked (Up / Down) */}
+      {/* Optional Error/Warning Notice */}
+      {errorMessage && (
+        <div className="bg-amber-950/40 border border-amber-800/60 rounded-xl px-4 py-2.5 flex items-center justify-between text-xs text-amber-200">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-amber-400 flex-shrink-0" />
+            <span>{errorMessage}</span>
+          </div>
+          <button
+            onClick={() => setErrorMessage(null)}
+            className="text-amber-400 hover:text-white text-xs underline cursor-pointer ml-3"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* Hidden file input */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".txt,.log,.json,.csv,.har,.xml,.yaml,.yml"
+        className="hidden"
+        onChange={handleFileInputChange}
+      />
+
+      {/* Dual Panes Container with Resizing */}
       <div
+        ref={containerRef}
+        style={
+          {
+            "--split-left": `${splitRatio}%`,
+            "--split-right": `${100 - splitRatio}%`,
+          } as React.CSSProperties
+        }
         className={
           layoutMode === "stacked"
             ? "flex flex-col gap-6"
-            : "grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch"
+            : "flex flex-col lg:flex-row items-stretch relative gap-4 lg:gap-0"
         }
       >
         {/* Left / Top Pane: Raw Input */}
         <div
-          className={`bg-[#141822] border border-gray-800/80 rounded-2xl flex flex-col shadow-xl shadow-black/40 overflow-hidden ${paneHeightClass}`}
+          style={{ height: `${paneHeight}px` }}
+          className={`bg-[#141822] border border-gray-800/80 rounded-2xl flex flex-col shadow-xl shadow-black/40 overflow-hidden relative ${
+            layoutMode === "split" ? "w-full lg:w-[calc(var(--split-left)-6px)] lg:flex-none" : "w-full"
+          }`}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
         >
+          {/* Drag & drop visual overlay */}
+          {isDraggingFile && (
+            <div className="absolute inset-0 z-30 bg-emerald-950/80 border-2 border-dashed border-emerald-400 rounded-2xl flex flex-col items-center justify-center pointer-events-none backdrop-blur-sm animate-fadeIn">
+              <Upload className="w-12 h-12 text-emerald-400 animate-bounce mb-2" />
+              <p className="text-emerald-200 font-semibold text-sm">Drop log or text file here</p>
+              <p className="text-emerald-400/80 text-xs">Supports .log, .txt, .json, .csv, and more</p>
+            </div>
+          )}
+
           {/* Header */}
           <div className="h-14 px-5 border-b border-gray-800/80 flex items-center justify-between bg-[#11141c] flex-shrink-0">
             <div className="flex items-center gap-2">
@@ -276,12 +487,21 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
               </button>
 
               <button
+                onClick={() => fileInputRef.current?.click()}
+                title="Upload log or text file"
+                className="flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg bg-gray-800/60 hover:bg-gray-800 text-gray-300 hover:text-white border border-gray-700/60 transition cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5 text-teal-400" />
+                <span className="text-[11px] hidden sm:inline">Upload</span>
+              </button>
+
+              <button
                 onClick={pasteFromClipboard}
                 title="Paste from clipboard"
                 className="flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg bg-gray-800/60 hover:bg-gray-800 text-gray-300 hover:text-white border border-gray-700/60 transition cursor-pointer"
               >
                 <ClipboardPaste className="w-3.5 h-3.5 text-emerald-400" />
-                <span className="text-[11px]">Paste</span>
+                <span className="text-[11px] hidden sm:inline">Paste</span>
               </button>
 
               <button
@@ -290,7 +510,7 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
                 className="flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg bg-gray-800/60 hover:bg-gray-800 text-gray-300 hover:text-white border border-gray-700/60 transition cursor-pointer"
               >
                 <FileCode className="w-3.5 h-3.5 text-teal-400" />
-                <span className="text-[11px]">Sample</span>
+                <span className="text-[11px] hidden sm:inline">Sample</span>
               </button>
 
               {inputText && (
@@ -328,7 +548,7 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
               ref={textareaRef}
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
-              placeholder="Paste logs, stack traces, configs, connection strings, or emails here to scrub..."
+              placeholder="Paste logs, stack traces, configs, or drop .log/.txt files here to scrub..."
               className={`w-full h-full p-3.5 bg-[#0b0d13] border border-gray-800/90 rounded-xl text-gray-200 placeholder-gray-600 font-mono text-xs leading-relaxed resize-none focus:outline-none focus:ring-1 focus:ring-emerald-500/50 focus:border-emerald-500/60 transition overflow-y-auto ${
                 wrapInput ? "whitespace-pre-wrap break-all break-words" : "whitespace-pre overflow-x-auto"
               }`}
@@ -338,7 +558,8 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
           {/* Footer */}
           <div className="h-14 px-5 border-t border-gray-800/80 bg-[#11141c] flex items-center justify-between flex-shrink-0">
             <div className="text-xs text-gray-400 font-mono">
-              {inputText.length} chars • {inputText.split("\n").filter(Boolean).length} lines
+              {inputText.length.toLocaleString()} chars •{" "}
+              {inputText.split("\n").filter(Boolean).length.toLocaleString()} lines
             </div>
 
             <button
@@ -361,9 +582,28 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
           </div>
         </div>
 
+        {/* Draggable Vertical Divider Handle (only visible in side-by-side mode on large screens) */}
+        {layoutMode === "split" && (
+          <div
+            onMouseDown={onSplitResizeStart}
+            onTouchStart={onSplitResizeStart}
+            title="Drag horizontally to resize columns"
+            className="hidden lg:flex items-center justify-center w-3 cursor-col-resize group select-none transition-all z-20 hover:w-3"
+          >
+            <div
+              className={`w-1 h-14 rounded-full transition-colors ${
+                isResizingSplit ? "bg-emerald-400 h-24" : "bg-gray-700/80 group-hover:bg-emerald-500"
+              }`}
+            />
+          </div>
+        )}
+
         {/* Right / Bottom Pane: Safe Output (Exact Mirror) */}
         <div
-          className={`bg-[#141822] border border-gray-800/80 rounded-2xl flex flex-col shadow-xl shadow-black/40 overflow-hidden ${paneHeightClass}`}
+          style={{ height: `${paneHeight}px` }}
+          className={`bg-[#141822] border border-gray-800/80 rounded-2xl flex flex-col shadow-xl shadow-black/40 overflow-hidden ${
+            layoutMode === "split" ? "w-full lg:w-[calc(var(--split-right)-6px)] lg:flex-none" : "w-full"
+          }`}
         >
           {/* Header */}
           <div className="h-14 px-5 border-b border-gray-800/80 flex items-center justify-between bg-[#11141c] flex-shrink-0">
@@ -422,7 +662,7 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
           {showTitleInput && (
             <div className="px-5 py-2 bg-[#0d0f15] border-b border-gray-800/60 flex items-center justify-between text-xs text-gray-400 flex-shrink-0">
               <span className="font-mono text-[11px]">
-                {result ? `${totalReplacements} entities masked` : "Awaiting input"}
+                {result ? `${totalReplacements.toLocaleString()} entities masked` : "Awaiting input"}
               </span>
               <span className="text-[11px] text-gray-500">
                 {result ? `${Object.keys(result.mapping).length} unique tokens` : ""}
@@ -430,7 +670,7 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
             </div>
           )}
 
-          {/* Output Content Body (Exact matching height) */}
+          {/* Output Content Body */}
           <div className="p-4 flex-1 flex flex-col min-h-0 bg-[#0e1118]">
             {result ? (
               <div className="w-full h-full flex flex-col">
@@ -482,21 +722,21 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
                 </div>
                 <h3 className="text-sm font-medium text-gray-300 mb-1">Awaiting Text Input</h3>
                 <p className="text-xs text-gray-500 max-w-sm">
-                  Paste your text on the left and click &quot;Scrub &amp; Copy&quot; or press{" "}
+                  Paste or drag logs on the left and click &quot;Scrub &amp; Copy&quot; or press{" "}
                   <kbd className="px-1 py-0.5 rounded bg-gray-800 text-gray-300 font-mono">⌘/Ctrl+Enter</kbd>
                 </p>
               </div>
             )}
           </div>
 
-          {/* Footer (Exact Mirror) */}
+          {/* Footer with Copy, Download, and Export */}
           <div className="h-14 px-5 border-t border-gray-800/80 bg-[#11141c] flex items-center justify-between flex-shrink-0">
             <div className="flex items-center gap-1.5 overflow-hidden">
               {result && totalReplacements > 0 ? (
                 <div className="flex items-center gap-1.5 text-xs text-gray-400 font-mono truncate">
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />
-                  <span>{totalReplacements} scrubbed</span>
-                  <div className="hidden sm:flex items-center gap-1">
+                  <span>{totalReplacements.toLocaleString()} scrubbed</span>
+                  <div className="hidden sm:flex items-center gap-1 ml-1">
                     {Object.entries(result.stats || {}).slice(0, 3).map(([k, v]) => (
                       <span key={k} className="px-1.5 py-0.2 rounded text-[10px] bg-gray-800 text-gray-300">
                         {k}:{v}
@@ -509,64 +749,123 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
               )}
             </div>
 
-            <button
-              onClick={() => copyToClipboard()}
-              disabled={!result}
-              className={`px-5 py-2 rounded-xl font-medium text-xs transition-all shadow-lg flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                copied
-                  ? "bg-teal-600 text-white shadow-teal-950/60 ring-2 ring-teal-400/40"
-                  : "bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-950/50"
-              }`}
-            >
-              {copied ? (
-                <>
-                  <Check className="w-4 h-4 text-emerald-100" />
-                  <span>Copied to Clipboard!</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-4 h-4 text-emerald-200" />
-                  <span>Copy Obfuscated</span>
-                </>
+            <div className="flex items-center gap-2">
+              {/* Download Clean Output Button */}
+              {result && (
+                <button
+                  onClick={downloadSanitizedText}
+                  title="Download sanitized text (.txt)"
+                  className="px-2.5 py-2 rounded-xl border border-gray-700/80 bg-gray-800/80 hover:bg-gray-700 text-gray-300 hover:text-white text-xs font-medium transition flex items-center gap-1 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 text-teal-400" />
+                  <span className="hidden sm:inline">Download</span>
+                </button>
               )}
-            </button>
+
+              {/* Export Dict Button */}
+              {result && Object.keys(result.mapping).length > 0 && (
+                <button
+                  onClick={exportDictionaryJson}
+                  title="Export token mapping dictionary (.json)"
+                  className="px-2.5 py-2 rounded-xl border border-gray-700/80 bg-gray-800/80 hover:bg-gray-700 text-gray-300 hover:text-white text-xs font-medium transition flex items-center gap-1 cursor-pointer"
+                >
+                  <FileText className="w-3.5 h-3.5 text-emerald-400" />
+                  <span className="hidden sm:inline">Dict JSON</span>
+                </button>
+              )}
+
+              {/* Copy Obfuscated Button */}
+              <button
+                onClick={() => copyToClipboard()}
+                disabled={!result}
+                className={`px-5 py-2 rounded-xl font-medium text-xs transition-all shadow-lg flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                  copied
+                    ? "bg-teal-600 text-white shadow-teal-950/60 ring-2 ring-teal-400/40"
+                    : "bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-950/50"
+                }`}
+              >
+                {copied ? (
+                  <>
+                    <Check className="w-4 h-4 text-emerald-100" />
+                    <span>Copied!</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-4 h-4 text-emerald-200" />
+                    <span>Copy</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
+        </div>
+      </div>
+
+      {/* Workspace Height Drag Resize Handle */}
+      <div
+        onMouseDown={onHeightResizeStart}
+        onTouchStart={onHeightResizeStart}
+        title="Drag up/down to adjust workspace height"
+        className="w-full flex items-center justify-center py-2 cursor-row-resize group select-none hover:bg-gray-800/20 rounded-xl transition"
+      >
+        <div className="flex items-center gap-2 text-gray-600 group-hover:text-emerald-400 transition-colors text-[11px] font-mono">
+          <GripHorizontal className="w-4 h-4" />
+          <span className="opacity-0 group-hover:opacity-100 transition-opacity">
+            Drag to resize workspace height ({paneHeight}px)
+          </span>
         </div>
       </div>
     </div>
   );
 }
 
-// Helper to render interactive highlighted tokens
+// Helper to render interactive highlighted tokens with safety cap for huge texts
 function renderVisualDiff(result: ObfuscationResult) {
   if (!result || !result.obfuscatedText) return null;
 
   const tokenRegex = /(\[[A-Z0-9_-]+\])/g;
   const parts = result.obfuscatedText.split(tokenRegex);
 
-  return parts.map((part, index) => {
-    const original = result.mapping[part];
-    if (original) {
-      let badgeStyle = "bg-emerald-500/20 text-emerald-300 border-emerald-500/40";
-      if (part.startsWith("[IP")) badgeStyle = "bg-teal-500/20 text-teal-300 border-teal-500/40";
-      else if (part.startsWith("[EMAIL")) badgeStyle = "bg-green-500/20 text-green-300 border-green-500/40";
-      else if (part.startsWith("[HOST")) badgeStyle = "bg-cyan-500/20 text-cyan-300 border-cyan-500/40";
-      else if (part.startsWith("[USER")) badgeStyle = "bg-emerald-500/20 text-emerald-300 border-emerald-500/40";
-      else if (part.startsWith("[SECRET") || part.startsWith("[PRIVATE_KEY")) badgeStyle = "bg-amber-500/20 text-amber-300 border-amber-500/40";
-      else if (part.startsWith("[DB_URL") || part.startsWith("[SECRET_URL")) badgeStyle = "bg-rose-500/20 text-rose-300 border-rose-500/40";
-      else if (part.startsWith("[UUID")) badgeStyle = "bg-teal-500/20 text-teal-200 border-teal-500/40";
-      else if (part.startsWith("[MAC")) badgeStyle = "bg-emerald-500/20 text-emerald-200 border-emerald-500/40";
+  // Guard against massive logs freezing the DOM
+  const MAX_RENDER_PARTS = 1500;
+  const isCapped = parts.length > MAX_RENDER_PARTS;
+  const displayParts = isCapped ? parts.slice(0, MAX_RENDER_PARTS) : parts;
 
-      return (
-        <span
-          key={index}
-          title={`Original: ${original}`}
-          className={`inline-block px-1.5 py-0.5 mx-0.5 rounded text-[11px] font-bold border transition hover:scale-105 cursor-help ${badgeStyle}`}
-        >
-          {part}
-        </span>
-      );
-    }
-    return <span key={index}>{part}</span>;
-  });
+  return (
+    <>
+      {isCapped && (
+        <div className="mb-3 px-3 py-2 rounded-lg bg-amber-950/40 border border-amber-800/60 text-amber-300 text-xs flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 text-amber-400 flex-shrink-0" />
+          <span>
+            Showing first {MAX_RENDER_PARTS.toLocaleString()} tokens of {parts.length.toLocaleString()} to keep the browser smooth. Switch to &quot;Clean Text&quot; view to see the complete log.
+          </span>
+        </div>
+      )}
+      {displayParts.map((part, index) => {
+        const original = result.mapping[part];
+        if (original) {
+          let badgeStyle = "bg-emerald-500/20 text-emerald-300 border-emerald-500/40";
+          if (part.startsWith("[IP")) badgeStyle = "bg-teal-500/20 text-teal-300 border-teal-500/40";
+          else if (part.startsWith("[EMAIL")) badgeStyle = "bg-green-500/20 text-green-300 border-green-500/40";
+          else if (part.startsWith("[HOST")) badgeStyle = "bg-cyan-500/20 text-cyan-300 border-cyan-500/40";
+          else if (part.startsWith("[USER")) badgeStyle = "bg-emerald-500/20 text-emerald-300 border-emerald-500/40";
+          else if (part.startsWith("[SECRET") || part.startsWith("[PRIVATE_KEY")) badgeStyle = "bg-amber-500/20 text-amber-300 border-amber-500/40";
+          else if (part.startsWith("[DB_URL") || part.startsWith("[SECRET_URL")) badgeStyle = "bg-rose-500/20 text-rose-300 border-rose-500/40";
+          else if (part.startsWith("[UUID")) badgeStyle = "bg-teal-500/20 text-teal-200 border-teal-500/40";
+          else if (part.startsWith("[MAC")) badgeStyle = "bg-emerald-500/20 text-emerald-200 border-emerald-500/40";
+
+          return (
+            <span
+              key={index}
+              title={`Original: ${original}`}
+              className={`inline-block px-1.5 py-0.5 mx-0.5 rounded text-[11px] font-bold border transition hover:scale-105 cursor-help ${badgeStyle}`}
+            >
+              {part}
+            </span>
+          );
+        }
+        return <span key={index}>{part}</span>;
+      })}
+    </>
+  );
 }
