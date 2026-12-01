@@ -1,9 +1,12 @@
 #!/bin/sh
-set -e
+set -eu
 
-# Run database migrations or push schema to SQLite DB
+: "${APP_PASSWORD:?Set APP_PASSWORD}"
+: "${AUTH_SECRET:?Set AUTH_SECRET}"
+: "${DATABASE_URL:?Set DATABASE_URL}"
+umask 077
+
 echo "Applying database schema..."
-npx prisma db push --skip-generate
+./node_modules/.bin/prisma db push --skip-generate
 
-# Execute the container CMD
 exec "$@"

@@ -1,16 +1,5 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
-
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
 
 export const metadata: Metadata = {
   title: "Pimento — Sensitive Data Obfuscator",
@@ -29,7 +18,7 @@ export default function RootLayout({
     <html lang="en" className="dark" suppressHydrationWarning>
       <body
         suppressHydrationWarning
-        className={`${geistSans.variable} ${geistMono.variable} antialiased bg-[#0b0d13] text-gray-100 min-h-screen selection:bg-emerald-500/30 selection:text-emerald-200`}
+        className="antialiased bg-[#0b0d13] text-gray-100 min-h-screen selection:bg-emerald-500/30 selection:text-emerald-200"
       >
         {children}
       </body>

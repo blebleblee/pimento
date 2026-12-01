@@ -25,12 +25,16 @@ interface RecordItem {
   createdAt: string;
 }
 
+type RecordSummary = Pick<RecordItem, "id" | "title" | "createdAt" | "stats">;
+const PAGE_SIZE = 50;
+
 interface HistoryWorkspaceProps {
+  onRecordsDeleted?: () => void;
   onDeobfuscateSelect?: (mapping: Record<string, string>) => void;
 }
 
-export function HistoryWorkspace({ onDeobfuscateSelect }: HistoryWorkspaceProps) {
-  const [records, setRecords] = useState<RecordItem[]>([]);
+export function HistoryWorkspace({ onDeobfuscateSelect, onRecordsDeleted }: HistoryWorkspaceProps) {
+  const [records, setRecords] = useState<RecordSummary[]>([]);
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
   const [totalCount, setTotalCount] = useState<number>(0);
   const [loading, setLoading] = useState(true);
@@ -40,49 +44,78 @@ export function HistoryWorkspace({ onDeobfuscateSelect }: HistoryWorkspaceProps)
   const [showCleanupMenu, setShowCleanupMenu] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
-  const fetchRecords = useCallback(async () => {
+  const [refreshVersion, setRefreshVersion] = useState(0);
+  const [page, setPage] = useState(0);
+  const [loadedRecord, setLoadedRecord] = useState<RecordItem | null>(null);
+  const [detailError, setDetailError] = useState<string | null>(null);
+
+  const fetchRecords = useCallback(async (signal: AbortSignal) => {
     try {
-      const res = await fetch(`/api/records?q=${encodeURIComponent(searchQuery)}`);
+      const res = await fetch(`/api/records?view=summary&limit=${PAGE_SIZE}&offset=${page * PAGE_SIZE}&q=${encodeURIComponent(searchQuery)}`, { signal });
       const data = await res.json();
-      if (res.ok && data.records) {
-        setRecords(data.records);
-        setTotalCount(data.totalCount || data.records.length);
-        // Automatically select the first record if none is selected
-        if (!selectedRecordId && data.records.length > 0) {
-          setSelectedRecordId(data.records[0].id);
-        }
+      if (signal.aborted) return;
+      if (!res.ok) throw new Error(data.error);
+      const nextRecords: RecordSummary[] = data.records;
+      const lastPage = Math.max(0, Math.ceil(data.totalCount / PAGE_SIZE) - 1);
+      if (page > lastPage) {
+        setPage(lastPage);
+        return;
       }
-    } catch (err) {
-      console.error("Failed to load records:", err);
+      setRecords(nextRecords);
+      setTotalCount(data.totalCount);
+      setSelectedRecordId((current) =>
+        nextRecords.some((record) => record.id === current) ? current : nextRecords[0]?.id ?? null
+      );
+    } catch (error) {
+      if (!signal.aborted) {
+        setStatusMessage("Failed to load records.");
+        console.error("Failed to load records", error);
+      }
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
-  }, [searchQuery, selectedRecordId]);
+  }, [page, searchQuery]);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      fetchRecords();
-    }, 200);
-    return () => clearTimeout(timer);
-  }, [fetchRecords]);
+    const controller = new AbortController();
+    const timer = setTimeout(() => fetchRecords(controller.signal), 200);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [fetchRecords, refreshVersion]);
+
+  useEffect(() => {
+    if (!selectedRecordId) return;
+    const controller = new AbortController();
+    setDetailError(null);
+    fetch(`/api/records?id=${encodeURIComponent(selectedRecordId)}`, { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Could not load this session.");
+        const { record } = await response.json();
+        if (!controller.signal.aborted) setLoadedRecord(record);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setDetailError("Could not load this session.");
+      });
+    return () => controller.abort();
+  }, [selectedRecordId, refreshVersion]);
 
   const handleDelete = async (id: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
     if (!confirm("Are you sure you want to delete this record from history?")) return;
     try {
-      const res = await fetch(`/api/records?id=${id}`, { method: "DELETE" });
-      if (res.ok) {
-        setRecords((prev) => {
-          const filtered = prev.filter((r) => r.id !== id);
-          if (selectedRecordId === id) {
-            setSelectedRecordId(filtered.length > 0 ? filtered[0].id : null);
-          }
-          return filtered;
-        });
-        setTotalCount((prev) => Math.max(0, prev - 1));
+      const res = await fetch(`/api/records?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+      if (!res.ok) throw new Error("Delete failed");
+      if (selectedRecordId === id) {
+        setLoadedRecord(null);
+        setSelectedRecordId(null);
       }
-    } catch (err) {
-      console.error("Delete failed:", err);
+      onRecordsDeleted?.();
+      setRefreshVersion((version) => version + 1);
+    } catch (error) {
+      setStatusMessage("Failed to delete record.");
+      console.error("Delete failed", error);
     }
   };
 
@@ -98,13 +131,18 @@ export function HistoryWorkspace({ onDeobfuscateSelect }: HistoryWorkspaceProps)
       const res = await fetch(`/api/records?${param}`, { method: "DELETE" });
       const data = await res.json();
       if (res.ok) {
-        setStatusMessage(`Pruned ${data.deleted} records & compacted SQLite database.`);
+        setStatusMessage(`Deleted ${data.deleted} records.`);
+        onRecordsDeleted?.();
         setTimeout(() => setStatusMessage(null), 3500);
+        setLoadedRecord(null);
         setSelectedRecordId(null);
-        await fetchRecords();
+        setRefreshVersion((version) => version + 1);
         setShowCleanupMenu(false);
+      } else {
+        setStatusMessage("Failed to delete records.");
       }
     } catch (err) {
+      setStatusMessage("Failed to delete records.");
       console.error("Pruning failed:", err);
     }
   };
@@ -119,7 +157,7 @@ export function HistoryWorkspace({ onDeobfuscateSelect }: HistoryWorkspaceProps)
     }
   };
 
-  const activeRecord = records.find((r) => r.id === selectedRecordId) || records[0];
+  const activeRecord = loadedRecord?.id === selectedRecordId ? loadedRecord : null;
   const activeStats: Record<string, number> = activeRecord?.stats ? JSON.parse(activeRecord.stats) : {};
   const activeMapping: Record<string, string> = activeRecord?.mapping ? JSON.parse(activeRecord.mapping) : {};
 
@@ -143,7 +181,10 @@ export function HistoryWorkspace({ onDeobfuscateSelect }: HistoryWorkspaceProps)
           <input
             type="text"
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => {
+              setPage(0);
+              setSearchQuery(e.target.value);
+            }}
             placeholder="Search sessions by title, token, or text..."
             className="w-full pl-9 pr-3 py-1.5 bg-[#0b0d13] border border-gray-800 rounded-xl text-xs text-gray-200 placeholder-gray-500 focus:outline-none focus:border-emerald-500/60"
           />
@@ -210,10 +251,21 @@ export function HistoryWorkspace({ onDeobfuscateSelect }: HistoryWorkspaceProps)
           </div>
 
           <span className="font-mono text-gray-500 text-xs">
-            {records.length} {records.length === 1 ? "session" : "sessions"}
+            {totalCount} {totalCount === 1 ? "session" : "sessions"}
           </span>
         </div>
       </div>
+
+      {totalCount > PAGE_SIZE && (
+        <nav aria-label="History pages" className="flex items-center justify-end gap-3 text-xs text-gray-300">
+          <button type="button" disabled={page === 0} onClick={() => setPage((current) => current - 1)}
+            className="px-2 py-1 rounded bg-gray-800 disabled:opacity-40">Previous</button>
+          <span>Page {page + 1} of {Math.ceil(totalCount / PAGE_SIZE)}</span>
+          <button type="button" disabled={(page + 1) * PAGE_SIZE >= totalCount}
+            onClick={() => setPage((current) => current + 1)}
+            className="px-2 py-1 rounded bg-gray-800 disabled:opacity-40">Next</button>
+        </nav>
+      )}
 
       {/* Master-Detail Split Browser */}
       {loading ? (
@@ -228,7 +280,7 @@ export function HistoryWorkspace({ onDeobfuscateSelect }: HistoryWorkspaceProps)
           <p className="text-xs text-gray-500 mt-1 max-w-sm">
             {searchQuery
               ? "No records match your search query."
-              : "Whenever you scrub sensitive text in the Obfuscator, your sessions appear here for instant retrieval."}
+              : "Enable history saving in the Obfuscator to keep a session here."}
           </p>
         </div>
       ) : (
@@ -245,7 +297,7 @@ export function HistoryWorkspace({ onDeobfuscateSelect }: HistoryWorkspaceProps)
 
             <div className="flex-1 overflow-y-auto divide-y divide-gray-800/60 p-2 space-y-1">
               {records.map((rec) => {
-                const isSelected = activeRecord?.id === rec.id;
+                const isSelected = selectedRecordId === rec.id;
                 const statsObj: Record<string, number> = rec.stats ? JSON.parse(rec.stats) : {};
                 const dateStr = new Date(rec.createdAt).toLocaleString(undefined, {
                   month: "short",
@@ -431,7 +483,7 @@ export function HistoryWorkspace({ onDeobfuscateSelect }: HistoryWorkspaceProps)
             ) : (
               <div className="h-full flex flex-col items-center justify-center text-gray-500 p-8">
                 <FileText className="w-10 h-10 mb-2 text-gray-600" />
-                <span className="text-xs">Select a session on the left to inspect</span>
+                <span className="text-xs">{detailError ?? (selectedRecordId ? "Loading session…" : "Select a session on the left to inspect")}</span>
               </div>
             )}
           </div>

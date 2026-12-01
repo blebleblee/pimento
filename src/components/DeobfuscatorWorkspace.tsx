@@ -3,11 +3,12 @@
 import { useState, useEffect } from "react";
 import { RotateCcw, Copy, Check, ClipboardPaste, Sparkles, FileText, CheckCircle2, WrapText } from "lucide-react";
 
+import { deobfuscateText, isTokenMapping } from "@/lib/obfuscator";
+
 interface RecordOption {
   id: string;
   title: string | null;
   createdAt: string;
-  mapping: string;
 }
 
 interface DeobfuscatorWorkspaceProps {
@@ -17,68 +18,58 @@ interface DeobfuscatorWorkspaceProps {
 export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceProps) {
   const [inputText, setInputText] = useState("");
   const [recentRecords, setRecentRecords] = useState<RecordOption[]>([]);
-  const [selectedRecordId, setSelectedRecordId] = useState<string>("");
-  const [customMappingJson, setCustomMappingJson] = useState("");
+  const [selectedRecordId, setSelectedRecordId] = useState("custom");
+  const [customMappingJson, setCustomMappingJson] = useState(() =>
+    initialMapping ? JSON.stringify(initialMapping, null, 2) : ""
+  );
   const [restoredText, setRestoredText] = useState("");
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [wrapLines, setWrapLines] = useState(true);
 
   useEffect(() => {
-    fetch("/api/records?limit=20")
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.records) {
-          setRecentRecords(data.records);
-          if (data.records.length > 0 && !initialMapping) {
-            setSelectedRecordId(data.records[0].id);
-          }
-        }
+    const controller = new AbortController();
+    fetch("/api/records?view=summary&limit=20", { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Could not load saved dictionaries");
+        const { records } = await response.json();
+        if (!controller.signal.aborted) setRecentRecords(records);
       })
-      .catch(console.error);
-  }, [initialMapping]);
-
-  useEffect(() => {
-    if (initialMapping && Object.keys(initialMapping).length > 0) {
-      setCustomMappingJson(JSON.stringify(initialMapping, null, 2));
-      setSelectedRecordId("custom");
-    }
-  }, [initialMapping]);
+      .catch(() => {
+        if (!controller.signal.aborted) setError("Could not load saved dictionaries.");
+      });
+    return () => controller.abort();
+  }, []);
 
   const handleDeobfuscate = async () => {
     if (!inputText.trim()) return;
     setLoading(true);
+    setError(null);
+    setRestoredText("");
 
     try {
-      let mappingToUse: Record<string, string> = {};
-
+      let mapping: unknown;
       if (selectedRecordId === "custom") {
-        if (customMappingJson.trim()) {
-          mappingToUse = JSON.parse(customMappingJson);
-        }
+        mapping = JSON.parse(customMappingJson);
       } else {
-        const found = recentRecords.find((r) => r.id === selectedRecordId);
-        if (found?.mapping) {
-          mappingToUse = JSON.parse(found.mapping);
+        const response = await fetch(`/api/records?view=mapping&id=${encodeURIComponent(selectedRecordId)}`);
+        if (!response.ok) {
+          setError("Could not load the selected dictionary.");
+          return;
         }
+        const { record } = await response.json();
+        mapping = JSON.parse(record.mapping);
       }
-
-      const res = await fetch("/api/deobfuscate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          text: inputText,
-          mapping: mappingToUse,
-          recordId: selectedRecordId !== "custom" ? selectedRecordId : undefined,
-        }),
-      });
-
-      const data = await res.json();
-      if (res.ok && data.originalText !== undefined) {
-        setRestoredText(data.originalText);
+      if (!isTokenMapping(mapping)) {
+        setError("Enter a JSON object with nonempty tokens and text values.");
+        return;
       }
-    } catch (err) {
-      console.error("De-obfuscation error:", err);
+      setRestoredText(deobfuscateText(inputText, mapping));
+    } catch (error) {
+      setError(error instanceof SyntaxError
+        ? "The dictionary contains invalid JSON."
+        : "Could not restore the text.");
     } finally {
       setLoading(false);
     }
@@ -118,6 +109,7 @@ export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceP
 
         <div className="flex items-center gap-3 flex-1 max-w-xl">
           <select
+            disabled={loading}
             value={selectedRecordId}
             onChange={(e) => setSelectedRecordId(e.target.value)}
             className="w-full px-3 py-1.5 bg-[#0b0d13] border border-gray-800 rounded-xl text-xs text-gray-200 focus:outline-none focus:border-emerald-500/60 cursor-pointer"
@@ -138,6 +130,7 @@ export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceP
             Custom JSON Mapping: {`{ "[TOKEN]": "Original Value" }`}
           </label>
           <textarea
+            disabled={loading}
             value={customMappingJson}
             onChange={(e) => setCustomMappingJson(e.target.value)}
             rows={4}
@@ -146,6 +139,8 @@ export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceP
           />
         </div>
       )}
+
+      {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
 
       {/* Mirrored Dual Panes */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
@@ -169,6 +164,7 @@ export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceP
               </button>
 
               <button
+                disabled={loading}
                 onClick={async () => {
                   const clip = await navigator.clipboard.readText();
                   if (clip) setInputText(clip);
@@ -183,6 +179,7 @@ export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceP
 
           <div className="p-4 flex-1 flex flex-col min-h-0 bg-[#0e1118]">
             <textarea
+              disabled={loading}
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
               placeholder="e.g. The root cause is that [USER_1] cannot access host [HOST_1] on [IP_1]..."

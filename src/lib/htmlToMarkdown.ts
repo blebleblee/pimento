@@ -7,14 +7,14 @@ export function htmlToMarkdown(html: string): string {
   if (!html || typeof html !== "string") return "";
 
   // If running in browser with DOMParser
-  if (typeof window !== "undefined" && typeof DOMParser !== "undefined") {
+  if (typeof window !== "undefined" && typeof document !== "undefined") {
     try {
-      const parser = new DOMParser();
-      const doc = parser.parseFromString(html, "text/html");
-      const md = walkDomNode(doc.body).trim();
+      const template = document.createElement("template");
+      template.innerHTML = html;
+      const md = Array.from(template.content.childNodes).map(walkDomNode).join("");
       return cleanupMarkdown(md);
     } catch (e) {
-      console.warn("DOMParser failed, falling back to regex parser", e);
+      console.warn("HTML conversion failed, falling back to regex parser", e);
     }
   }
 
@@ -60,7 +60,7 @@ function walkDomNode(node: Node): string {
       return trimmed ? ` *${trimmed}* ` : "";
     }
     case "pre":
-      return `\n\n\`\`\`\n${childText.trim()}\n\`\`\`\n\n`;
+      return `\n\n\`\`\`\n${childText.replace(/\n$/, "")}\n\`\`\`\n\n`;
     case "code": {
       // If nested inside <pre>, don't add inline backticks
       if (el.parentElement?.tagName.toLowerCase() === "pre") {
@@ -68,6 +68,19 @@ function walkDomNode(node: Node): string {
       }
       const trimmed = childText.trim();
       return trimmed ? ` \`${trimmed}\` ` : "";
+    }
+    case "table": {
+      const rows = Array.from((el as HTMLTableElement).rows).map((row) =>
+        Array.from(row.cells).map((cell) =>
+          walkDomNode(cell).trim().replace(/\|/g, "\\|").replace(/\s*\n\s*/g, " ")
+        )
+      );
+      const columns = Math.max(0, ...rows.map((row) => row.length));
+      if (!columns) return "";
+      const [header, ...body] = rows;
+      const formatRow = (row: string[]) =>
+        `| ${Array.from({ length: columns }, (_, index) => row[index] ?? "").join(" | ")} |`;
+      return `\n\n${[header, Array(columns).fill("---"), ...body].map(formatRow).join("\n")}\n\n`;
     }
     case "li":
       return `\n* ${childText.trim()}`;
@@ -93,7 +106,7 @@ function walkDomNode(node: Node): string {
 }
 
 function fallbackHtmlToMarkdown(html: string): string {
-  let md = html;
+  let md = html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "");
   // Replace headers
   md = md.replace(/<h1[^>]*>([\s\S]*?)<\/h1>/gi, "\n\n# $1\n\n");
   md = md.replace(/<h2[^>]*>([\s\S]*?)<\/h2>/gi, "\n\n## $1\n\n");
@@ -127,8 +140,11 @@ function fallbackHtmlToMarkdown(html: string): string {
 
 function cleanupMarkdown(md: string): string {
   return md
-    .replace(/[ \t]+\n/g, "\n") // trailing whitespace
-    .replace(/[ \t]{2,}/g, " ") // normalize multiple spaces
-    .replace(/\n{3,}/g, "\n\n") // excessive blank lines
+    .split(/(^```[^\n]*\n[\s\S]*?^```(?=\n|$))/gm)
+    .map((part, index) => index % 2 ? part : part
+      .replace(/[ \t]+\n/g, "\n")
+      .replace(/[ \t]{2,}/g, " ")
+      .replace(/\n{3,}/g, "\n\n"))
+    .join("")
     .trim();
 }

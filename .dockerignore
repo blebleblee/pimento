@@ -1,0 +1,16 @@
+**
+!Dockerfile
+!package.json
+!package-lock.json
+!docker-entrypoint.sh
+!next.config.ts
+!postcss.config.mjs
+!tailwind.config.ts
+!tsconfig.json
+!prisma.config.ts
+!prisma/
+!prisma/schema.prisma
+!public/
+!public/**
+!src/
+!src/**

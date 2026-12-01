@@ -95,7 +95,7 @@ export function obfuscateText(
       if (!item.term || !item.term.trim()) continue;
       const term = item.term.trim();
       const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const regex = new RegExp(`\\b${escaped}\\b`, "gi");
+      const regex = new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, "giu");
       let m: RegExpExecArray | null;
       while ((m = regex.exec(text)) !== null) {
         candidates.push({
@@ -122,8 +122,8 @@ export function obfuscateText(
       });
     }
 
-    // HTTP(S) with embedded basic-auth user:pass@host
-    const httpAuthRegex = /\bhttps?:\/\/[a-zA-Z0-9_\-.~%]+:[a-zA-Z0-9_\-.~%!@#$%^&*+=]+@[a-zA-Z0-9.\-]+(?::\d+)?(?:[^\s"'`<>]*)?/gi;
+    // Match user info only inside the authority, before the first path delimiter.
+    const httpAuthRegex = /\bhttps?:\/\/[^\s:@/?#"'`<>]+:[^\s@/?#"'`<>]*@[^\s"'`<>]+/gi;
     while ((m = httpAuthRegex.exec(text)) !== null) {
       candidates.push({
         type: "SECRET_URL",
@@ -134,21 +134,32 @@ export function obfuscateText(
     }
   }
 
-  // 3. Private Keys and Certificates
+  // 3. Private keys and credentials
   if (maskSecrets) {
-    const pemRegex = /-----BEGIN [A-Z0-9_-]+ KEY-----[A-Za-z0-9+/=\s\r\n]+?-----END [A-Z0-9_-]+ KEY-----/g;
+    const pemMarker = /-----(BEGIN|END) ([A-Z0-9_ -]*PRIVATE KEY)-----/g;
+    const pemStarts = new Map<string, number>();
     let m: RegExpExecArray | null;
-    while ((m = pemRegex.exec(text)) !== null) {
-      candidates.push({
-        type: "PRIVATE_KEY",
-        start: m.index,
-        end: m.index + m[0].length,
-        value: m[0],
-      });
+    while ((m = pemMarker.exec(text)) !== null) {
+      const [, marker, label] = m;
+      if (marker === "BEGIN") {
+        if (!pemStarts.has(label)) pemStarts.set(label, m.index);
+      } else {
+        const start = pemStarts.get(label);
+        if (start === undefined) continue;
+        const end = m.index + m[0].length;
+        candidates.push({ type: "PRIVATE_KEY", start, end, value: text.slice(start, end) });
+        pemStarts.delete(label);
+      }
     }
 
-    // JWT Tokens
-    const jwtRegex = /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g;
+    // A pasted log may end before the closing marker.
+    const firstUnclosed: number | undefined = pemStarts.values().next().value;
+    if (firstUnclosed !== undefined) {
+      candidates.push({ type: "PRIVATE_KEY", start: firstUnclosed, end: text.length, value: text.slice(firstUnclosed) });
+    }
+
+    // Compact signed JWTs and five-part encrypted tokens.
+    const jwtRegex = /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{5,}\.(?:[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*)/g;
     while ((m = jwtRegex.exec(text)) !== null) {
       candidates.push({
         type: "SECRET",
@@ -158,19 +169,32 @@ export function obfuscateText(
       });
     }
 
-    // Secret assignments
-    const secretAssignmentRegex = /(?:api[_-]?key|client[_-]?secret|auth[_-]?token|bearer|password|passwd|secret)\s*[:=]\s*["']?([A-Za-z0-9_\-.~!@#$%^&*+/=]{8,})["']?/gi;
+    // Quoted values can include spaces, punctuation and escaped quotes.
+    const secretAssignmentRegex = /\b(?:(?:api[_-]?key|client[_-]?secret|(?:auth|access|refresh)[_-]?token|password|passwd|secret)["']?[^\S\r\n]*[:=][^\S\r\n]*|bearer(?:[^\S\r\n]*[:=][^\S\r\n]*|[^\S\r\n]+))(?:"((?:[^"\\\r\n]|\\[^\r\n])*)"|'((?:[^'\\\r\n]|\\[^\r\n])*)'|([^\s"',;<>]+))/gi;
     while ((m = secretAssignmentRegex.exec(text)) !== null) {
-      if (m[1]) {
-        const val = m[1];
-        const valStart = m.index + m[0].indexOf(val);
-        candidates.push({
-          type: "SECRET",
-          start: valStart,
-          end: valStart + val.length,
-          value: val,
-        });
-      }
+      const value = m[1] ?? m[2] ?? m[3];
+      if (!value) continue;
+      const end = m.index + m[0].length - (m[3] === undefined ? 1 : 0);
+      candidates.push({ type: "SECRET", start: end - value.length, end, value });
+    }
+
+    // Header values can contain several credentials separated by spaces or semicolons.
+    const credentialHeaderRegex = /(?:^[ \t]*|["'])(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key)(?:["'][ \t]*:[ \t]*"((?:[^"\\\r\n]|\\[^\r\n])*)"|[ \t]*:[ \t]*([^\r\n]+))/gim;
+    while ((m = credentialHeaderRegex.exec(text)) !== null) {
+      const value = m[1] ?? m[2];
+      if (!value) continue;
+      const end = m.index + m[0].length - (m[1] === undefined ? 0 : 1);
+      candidates.push({ type: "SECRET", start: end - value.length, end, value });
+    }
+
+    // HAR stores header names and values as sibling fields.
+    const harCredentialRegex = /(\{\s*"name"\s*:\s*"(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key)"\s*,\s*"value"\s*:\s*")((?:[^"\\\r\n]|\\[^\r\n])*)"\s*\}|(\{\s*"value"\s*:\s*")((?:[^"\\\r\n]|\\[^\r\n])*)"\s*,\s*"name"\s*:\s*"(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key)"\s*\}/gi;
+    while ((m = harCredentialRegex.exec(text)) !== null) {
+      const prefix = m[1] ?? m[3];
+      const value = m[2] ?? m[4];
+      if (!value) continue;
+      const start = m.index + prefix.length;
+      candidates.push({ type: "SECRET", start, end: start + value.length, value });
     }
 
     // AWS Access Key ID
@@ -187,7 +211,7 @@ export function obfuscateText(
 
   // 4. UUIDs / GUIDs
   if (maskUuids) {
-    const uuidRegex = /\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}\b/g;
+    const uuidRegex = /\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}\b/g;
     let m: RegExpExecArray | null;
     while ((m = uuidRegex.exec(text)) !== null) {
       candidates.push({
@@ -201,7 +225,7 @@ export function obfuscateText(
 
   // 5. Email Addresses
   if (maskEmails) {
-    const emailRegex = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
+    const emailRegex = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,63}\b/g;
     let m: RegExpExecArray | null;
     while ((m = emailRegex.exec(text)) !== null) {
       candidates.push({
@@ -227,17 +251,27 @@ export function obfuscateText(
       });
     }
 
-    // IPv6
-    const ipv6Regex = /\b(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}\b|\b(?:[0-9a-fA-F]{1,4}:){1,7}:|\b::(?:[0-9a-fA-F]{1,4}:){0,6}[0-9a-fA-F]{1,4}\b/g;
+    // Match a whole address before validating its group count.
+    const ipv6Regex = /(?<![\w:])(?:[0-9a-f]{0,4}:){2,}[0-9a-f]{0,4}(?:\d?\.\d{1,3}\.\d{1,3}\.\d{1,3})?(?![\w:])/gi;
+    const zone = /%[a-z0-9_~-]+/iy;
+    const port = /:\d{1,5}(?!\d)/y;
     while ((m = ipv6Regex.exec(text)) !== null) {
-      if (m[0].length >= 3 && m[0].includes(":")) {
-        candidates.push({
-          type: "IP",
-          start: m.index,
-          end: m.index + m[0].length,
-          value: m[0],
-        });
+      const value = m[0];
+      if (value.includes(":::") || /^:[^:]|[^:]:$/.test(value)) continue;
+      const groups = value.replace(/(?:\d{1,3}\.){3}\d{1,3}$/, "0:0").split("::");
+      const count = groups.flatMap((part) => part.split(":").filter(Boolean)).length;
+      if (groups.length === 2 ? count >= 8 : groups.length !== 1 || count !== 8) continue;
+      let start = m.index;
+      let end = m.index + value.length;
+      zone.lastIndex = end;
+      end += zone.exec(text)?.[0].length ?? 0;
+      if (text[start - 1] === "[" && text[end] === "]") {
+        start--;
+        end++;
+        port.lastIndex = end;
+        end += port.exec(text)?.[0].length ?? 0;
       }
+      candidates.push({ type: "IP", start, end, value: text.slice(start, end) });
     }
   }
 
@@ -260,9 +294,9 @@ export function obfuscateText(
     const pathUserRegex = /(?:\/home\/|\/Users\/)([a-zA-Z0-9._-]+)(?=\/|$)/g;
     let m: RegExpExecArray | null;
     while ((m = pathUserRegex.exec(text)) !== null) {
-      if (m[1] && m[1] !== "node" && m[1] !== "runner") {
+      if (m[1]) {
         const val = m[1];
-        const valStart = m.index + m[0].indexOf(val);
+        const valStart = m.index + m[0].lastIndexOf(val);
         candidates.push({
           type: "USER",
           start: valStart,
@@ -276,7 +310,7 @@ export function obfuscateText(
     while ((m = winUserRegex.exec(text)) !== null) {
       if (m[1]) {
         const val = m[1];
-        const valStart = m.index + m[0].indexOf(val);
+        const valStart = m.index + m[0].lastIndexOf(val);
         candidates.push({
           type: "USER",
           start: valStart,
@@ -286,24 +320,18 @@ export function obfuscateText(
       }
     }
 
-    const userLogRegex = /\b(?:user(?:name)?|login)\s*[:=]\s*["']?([a-zA-Z0-9._-]+)["']?/gi;
+    const userLogRegex = /\b(?:user(?:name)?|login)["']?[^\S\r\n]*[:=][^\S\r\n]*(?:"((?:[^"\\\r\n]|\\[^\r\n])*)"|'((?:[^'\\\r\n]|\\[^\r\n])*)'|([\p{L}\p{N}._@\\-]+))/giu;
     while ((m = userLogRegex.exec(text)) !== null) {
-      if (m[1]) {
-        const val = m[1];
-        const valStart = m.index + m[0].indexOf(val);
-        candidates.push({
-          type: "USER",
-          start: valStart,
-          end: valStart + val.length,
-          value: val,
-        });
-      }
+      const value = m[1] ?? m[2] ?? m[3];
+      if (!value) continue;
+      const end = m.index + m[0].length - (m[3] === undefined ? 1 : 0);
+      candidates.push({ type: "USER", start: end - value.length, end, value });
     }
   }
 
   // 9. Hostnames & FQDNs
   if (maskHostnames) {
-    const hostRegex = /\b(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+(?:internal|corp|local|lan|net|com|org|io|cloud|priv|cluster\.local)\b/gi;
+    const hostRegex = /(?<![A-Za-z0-9.-])(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+(?:internal|corp|local|lan|net|com|org|io|cloud|priv|cluster\.local)\b/gi;
     let m: RegExpExecArray | null;
     while ((m = hostRegex.exec(text)) !== null) {
       const hostname = m[0].toLowerCase();
@@ -324,36 +352,53 @@ export function obfuscateText(
     return b.end - b.start - (a.end - a.start);
   });
 
-  // Filter overlapping candidates (greedy approach: keep non-overlapping earlier / longer)
+  // Cover partial overlaps so neither match can leave sensitive text exposed.
   const resolvedCandidates: CandidateMatch[] = [];
-  let lastEnd = 0;
-  for (const cand of candidates) {
-    if (cand.start >= lastEnd) {
-      resolvedCandidates.push(cand);
-      lastEnd = cand.end;
+  for (const candidate of candidates) {
+    const previous = resolvedCandidates.at(-1);
+    if (!previous || candidate.start >= previous.end) {
+      resolvedCandidates.push(candidate);
+    } else if (candidate.end > previous.end) {
+      previous.end = candidate.end;
+      previous.value = text.slice(previous.start, previous.end);
+      previous.preferredReplacement = undefined;
     }
   }
 
-  // Assign consistent pseudonym tokens
+  const result = assignTokens(text, resolvedCandidates, true);
+  if (result.matches.some((match, index) => match.token === resolvedCandidates[index].preferredReplacement) &&
+      deobfuscateText(result.obfuscatedText, result.mapping) !== text) {
+    // An override can be formed by adjacent replacements and ordinary text.
+    return assignTokens(text, resolvedCandidates, false);
+  }
+  return result;
+}
+
+function assignTokens(text: string, candidates: CandidateMatch[], useOverrides: boolean): ObfuscationResult {
   const typeCounters: Record<string, number> = {};
   const valueToToken = new Map<string, string>();
-  const mapping: Record<string, string> = {};
-  const reverseMapping: Record<string, string> = {};
+  const mapping: Record<string, string> = Object.create(null);
+  const reverseMapping: Record<string, string> = Object.create(null);
   const stats: Record<string, number> = {};
+  const originalTokens = new Set(text.match(/\[[A-Z_]+_\d+\]/g));
+  const preferredTokens = new Set(useOverrides ? candidates.map((match) => match.preferredReplacement) : []);
 
   const matches: EntityMatch[] = [];
 
-  for (const cand of resolvedCandidates) {
-    const normalizedKey = `${cand.type}:${cand.value.toLowerCase()}`;
+  for (const cand of candidates) {
+    const normalizedKey = `${cand.type}:${cand.value}`;
     let token = valueToToken.get(normalizedKey);
 
     if (!token) {
-      if (cand.preferredReplacement) {
+      if (useOverrides && cand.preferredReplacement && !Object.hasOwn(mapping, cand.preferredReplacement) &&
+          !text.includes(cand.preferredReplacement)) {
         token = cand.preferredReplacement;
       } else {
-        const count = (typeCounters[cand.type] || 0) + 1;
+        let count = typeCounters[cand.type] || 0;
+        do {
+          token = `[${cand.type}_${++count}]`;
+        } while (originalTokens.has(token) || preferredTokens.has(token));
         typeCounters[cand.type] = count;
-        token = `[${cand.type}_${count}]`;
       }
       valueToToken.set(normalizedKey, token);
       mapping[token] = cand.value;
@@ -392,6 +437,11 @@ export function obfuscateText(
   };
 }
 
+export function isTokenMapping(value: unknown): value is Record<string, string> {
+  return typeof value === "object" && value !== null && !Array.isArray(value) &&
+    Object.entries(value).every(([token, entry]) => token !== "" && typeof entry === "string");
+}
+
 /**
  * Reverse De-obfuscation
  * Given obfuscated text and a token-to-original mapping dictionary,
@@ -399,21 +449,67 @@ export function obfuscateText(
  */
 export function deobfuscateText(
   obfuscatedText: string,
-  mapping: Record<string, string>
+  mapping: Record<string, string>,
+  maxOutputLength = Infinity,
 ): string {
-  if (!obfuscatedText || !mapping || Object.keys(mapping).length === 0) {
-    return obfuscatedText;
+  if (!obfuscatedText || !mapping) return obfuscatedText;
+
+  interface TokenNode {
+    children?: Map<string, TokenNode>;
+    replacement?: string;
   }
 
-  let result = obfuscatedText;
-  const tokens = Object.keys(mapping).sort((a, b) => b.length - a.length);
+  const root: TokenNode = {};
+  for (const [token, replacement] of Object.entries(mapping)) {
+    if (!token) continue;
+    let node = root;
+    for (let index = 0; index < token.length; index++) {
+      const char = token[index];
+      const children = node.children ??= new Map();
+      let child = children.get(char);
+      if (!child) {
+        child = {};
+        children.set(char, child);
+      }
+      node = child;
+    }
+    node.replacement = replacement;
+  }
 
-  for (const token of tokens) {
-    const original = mapping[token];
-    if (original !== undefined) {
-      result = result.split(token).join(original);
+  if (!root.children) {
+    if (obfuscatedText.length > maxOutputLength) throw new RangeError("Restored text is too large");
+    return obfuscatedText;
+  }
+  const parts: string[] = [];
+  let outputLength = 0;
+  let unchangedStart = 0;
+  let index = 0;
+  while (index < obfuscatedText.length) {
+    let node = root.children.get(obfuscatedText[index]);
+    let cursor = index + 1;
+    let matchEnd = index;
+    let replacement: string | undefined;
+    while (node) {
+      if (node.replacement !== undefined) {
+        matchEnd = cursor;
+        replacement = node.replacement;
+      }
+      node = node.children?.get(obfuscatedText[cursor++]);
+    }
+    if (replacement === undefined) {
+      index++;
+    } else {
+      outputLength += index - unchangedStart + replacement.length;
+      if (outputLength > maxOutputLength) throw new RangeError("Restored text is too large");
+      parts.push(obfuscatedText.slice(unchangedStart, index), replacement);
+      index = matchEnd;
+      unchangedStart = matchEnd;
     }
   }
 
-  return result;
+  if (outputLength + obfuscatedText.length - unchangedStart > maxOutputLength) {
+    throw new RangeError("Restored text is too large");
+  }
+  parts.push(obfuscatedText.slice(unchangedStart));
+  return parts.join("");
 }

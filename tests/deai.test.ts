@@ -42,3 +42,24 @@ You need to run \`kubectl rollout restart\` in order to apply the changes.
   assert.ok(cleaned.includes("to apply the changes"));
   assert.ok(cleaned.includes("- Check if port 8080 is accessible."));
 });
+
+test("preserves code contents and compressed IPv6 while cleaning prose", () => {
+  const code = 'if ok:\n    print("utilize — **value**")\n';
+  const input = 'Utilize `value::name` at 2001:db8::1.\n\n```py\n' + code + '```';
+  assert.equal(cleanAiResponse(input), 'use value::name at 2001:db8::1.\n\n' + code);
+});
+
+test("preserves nested fences, tilde fences, inline code and URL paths", () => {
+  const block = "This code says utilize.\n```\n  indented\n```\n";
+  const input = "Utilize [https://example.com/utilize](https://example.com/utilize).\n\n"
+    + "````md\n" + block + "````\n\n~~~text\n"
+    + "utilize — literally\n~~~\n\nThen use ``function(`utilize`)``.";
+  assert.equal(cleanAiResponse(input),
+    "use https://example.com/utilize.\n\n" + block + "\n\nutilize — literally\n\n\nThen use function(`utilize`).");
+  assert.ok(cleanAiResponse(input, { stripMarkdown: false }).includes("````md\n" + block + "````"));
+});
+
+test("preserves an unclosed fenced sample and line breaks around dashes", () => {
+  const input = "Header —\nSecond line\n\n```text\n  utilize — literal";
+  assert.equal(cleanAiResponse(input), "Header -\nSecond line\n\n  utilize — literal");
+});

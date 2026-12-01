@@ -89,11 +89,13 @@ export function useResizable(options: UseResizableOptions = {}) {
     if (!isResizingSplit && !isResizingHeight) return;
 
     const handleMouseMove = (e: MouseEvent | TouchEvent) => {
+      const point = "touches" in e ? e.touches[0] : e;
+      if (!point) return;
+      if (e.cancelable) e.preventDefault();
       if (isResizingSplit && containerRef.current) {
-        const clientX = "touches" in e ? (e as TouchEvent).touches[0].clientX : (e as MouseEvent).clientX;
         const rect = containerRef.current.getBoundingClientRect();
         if (rect.width > 0) {
-          const newRatio = ((clientX - rect.left) / rect.width) * 100;
+          const newRatio = ((point.clientX - rect.left) / rect.width) * 100;
           const clampedRatio = Math.min(Math.max(newRatio, minRatio), maxRatio);
           setSplitRatio(clampedRatio);
           latestValuesRef.current.splitRatio = clampedRatio;
@@ -101,8 +103,7 @@ export function useResizable(options: UseResizableOptions = {}) {
       }
 
       if (isResizingHeight) {
-        const clientY = "touches" in e ? (e as TouchEvent).touches[0].clientY : (e as MouseEvent).clientY;
-        const deltaY = clientY - startDragInfo.current.startY;
+        const deltaY = point.clientY - startDragInfo.current.startY;
         const newHeight = startDragInfo.current.startHeight + deltaY;
         const clampedHeight = Math.min(Math.max(newHeight, minHeight), maxHeight);
         setPaneHeight(clampedHeight);
@@ -113,9 +114,6 @@ export function useResizable(options: UseResizableOptions = {}) {
     const handleMouseUp = () => {
       setIsResizingSplit(false);
       setIsResizingHeight(false);
-      document.body.style.userSelect = "";
-      document.body.style.cursor = "";
-
       // Persist latest dimensions to localStorage
       if (storageKey && typeof window !== "undefined") {
         try {
@@ -132,22 +130,27 @@ export function useResizable(options: UseResizableOptions = {}) {
       }
     };
 
+    const { userSelect, cursor } = document.body.style;
     document.body.style.userSelect = "none";
     if (isResizingSplit) document.body.style.cursor = "col-resize";
     if (isResizingHeight) document.body.style.cursor = "row-resize";
 
     window.addEventListener("mousemove", handleMouseMove);
     window.addEventListener("mouseup", handleMouseUp);
-    window.addEventListener("touchmove", handleMouseMove);
+    window.addEventListener("touchmove", handleMouseMove, { passive: false });
     window.addEventListener("touchend", handleMouseUp);
+    window.addEventListener("touchcancel", handleMouseUp);
+    window.addEventListener("blur", handleMouseUp);
 
     return () => {
       window.removeEventListener("mousemove", handleMouseMove);
       window.removeEventListener("mouseup", handleMouseUp);
       window.removeEventListener("touchmove", handleMouseMove);
       window.removeEventListener("touchend", handleMouseUp);
-      document.body.style.userSelect = "";
-      document.body.style.cursor = "";
+      window.removeEventListener("touchcancel", handleMouseUp);
+      window.removeEventListener("blur", handleMouseUp);
+      document.body.style.userSelect = userSelect;
+      document.body.style.cursor = cursor;
     };
   }, [isResizingSplit, isResizingHeight, minRatio, maxRatio, minHeight, maxHeight, storageKey]);
 

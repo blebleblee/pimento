@@ -1,17 +1,11 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { verifySessionToken, getCookieName } from "./src/lib/auth";
+import { verifySessionToken, getCookieName } from "./lib/auth";
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // Allow static files, Next.js internals, and public endpoints
-  if (
-    pathname.startsWith("/_next") ||
-    pathname.startsWith("/api/auth/login") ||
-    pathname === "/favicon.ico" ||
-    pathname.match(/\.(png|jpg|jpeg|svg|css|js)$/)
-  ) {
+  if (pathname === "/api/auth/login" || pathname === "/api/auth/logout") {
     return NextResponse.next();
   }
 
@@ -39,5 +33,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  matcher: ["/", "/login", "/api/:path*"],
 };
