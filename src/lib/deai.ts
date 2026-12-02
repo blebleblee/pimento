@@ -51,7 +51,21 @@ export function cleanAiResponse(text: string, options: DeAiOptions = {}): string
     normalizeSpacing = true,
   } = options;
 
-  let result = text.trim();
+  // Protect code and URLs from transformations intended for prose.
+  const protectedText: string[] = [];
+  const protectedIndexes = new Map<string, number>();
+  let result = text.replace(
+    /^ {0,3}((`|~)\2{2,})(?!\2)[^\r\n]*\r?\n([\s\S]*?)(?:^ {0,3}\1\2*[ \t]*(?=\r?$)|(?![\s\S]))|(?<!`)(`+)(?!`)([^\r\n]*?)(?<!`)\4(?!`)|\bhttps?:\/\/(?:\[[^\]\s]+\][^\s()[\]<>"']*|[^\s()[\]<>"']+)|\u0000/gim,
+    (match, _fence, _fenceChar, block: string | undefined, _ticks, inline: string | undefined) => {
+      const value = stripMarkdown ? (block ?? inline ?? match) : match;
+      let index = protectedIndexes.get(value);
+      if (index === undefined) {
+        index = protectedText.push(value) - 1;
+        protectedIndexes.set(value, index);
+      }
+      return `\u0000${index}\u0000`;
+    },
+  ).trim();
 
   // 1. Strip AI conversational fluff at start and end
   if (stripAiChatter) {
@@ -74,10 +88,10 @@ export function cleanAiResponse(text: string, options: DeAiOptions = {}): string
 
     // Remove or normalize em-dashes (—) and en-dashes (–)
     // Telltale AI colon-emdash combos: "Header: — content" -> "Header: content"
-    result = result.replace(/:\s*[—–]\s*/g, ": ");
+    result = result.replace(/:[ \t]*[—–][ \t]*/g, ": ");
 
     // Em-dash between words "word — word" -> "word - word"
-    result = result.replace(/\s*[—–]\s*/g, " - ");
+    result = result.replace(/[ \t]*[—–][ \t]*/g, " - ");
 
     // Any remaining standalone em-dash
     result = result.replace(/[—–]/g, "-");
@@ -102,14 +116,9 @@ export function cleanAiResponse(text: string, options: DeAiOptions = {}): string
 
   // 4. Strip Markdown formatting
   if (stripMarkdown) {
-    // Remove code block backticks (keep contents)
-    result = result.replace(/```[a-zA-Z0-9_-]*\n([\s\S]*?)```/g, "$1");
-
-    // Remove inline backticks `code` -> code
-    result = result.replace(/`([^`\n]+)`/g, "$1");
-
     // Remove markdown headers: # Title, ## Title -> Title
-    result = result.replace(/^(?:#{1,6})\s+(.+)$/gm, "$1:");
+    result = result.replace(/^#{1,6}[ \t]+(.+)$/gm, (_match, heading: string) =>
+      heading.endsWith(":") ? heading : `${heading}:`);
 
     // Remove bold and italics: **text** -> text, *text* -> text, __text__ -> text
     result = result.replace(/\*\*(.+?)\*\*/g, "$1");
@@ -129,7 +138,8 @@ export function cleanAiResponse(text: string, options: DeAiOptions = {}): string
       return trimmed.startsWith("#") ? "" : trimmed;
     });
 
-    // Convert autolinks <https://...> -> https://...
+    // Convert autolinks <https://...> or <\u0000...\u0000> -> https://...
+    result = result.replace(/<(\u0000\d+\u0000)>/g, "$1");
     result = result.replace(/<(https?:\/\/[^>]+)>/g, "$1");
 
     // Convert links [title](url)
@@ -143,7 +153,7 @@ export function cleanAiResponse(text: string, options: DeAiOptions = {}): string
       if (!cleanTitle || cleanTitle.startsWith("#")) return "";
       if (cleanUrl.startsWith("#")) return cleanTitle;
       if (cleanTitle === cleanUrl) return cleanUrl;
-      if (/^https?:\/\//i.test(cleanUrl)) {
+      if (/^https?:\/\//i.test(cleanUrl) || cleanUrl.startsWith("\u0000")) {
         return `${cleanTitle} (${cleanUrl})`;
       }
       return cleanTitle;
@@ -173,10 +183,6 @@ export function cleanAiResponse(text: string, options: DeAiOptions = {}): string
 
     // Convert remaining HTML breaks to newlines
     result = result.replace(/<br\s*\/?>/gi, "\n");
-
-    // Clean up awkward double colons or colon-dash combos created from headers
-    result = result.replace(/::/g, ":");
-    result = result.replace(/:\s*-\s+/g, ": ");
   }
 
   // 5. Normalize spacing & excessive blank lines
@@ -189,5 +195,5 @@ export function cleanAiResponse(text: string, options: DeAiOptions = {}): string
       .trim();
   }
 
-  return result;
+  return result.replace(/\u0000(\d+)\u0000/g, (_match, index) => protectedText[Number(index)]);
 }

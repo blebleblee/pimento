@@ -107,7 +107,7 @@ function walkDomNode(node: Node): string {
       return trimmed ? ` *${trimmed}* ` : "";
     }
     case "pre":
-      return `\n\n\`\`\`\n${childText.trim()}\n\`\`\`\n\n`;
+      return `\n\n\`\`\`\n${childText.replace(/\n$/, "")}\n\`\`\`\n\n`;
     case "code": {
       if (el.parentElement?.tagName.toLowerCase() === "pre") {
         return childText;
@@ -194,7 +194,7 @@ function parseHtmlTables(html: string): string {
 }
 
 function fallbackHtmlToMarkdown(html: string): string {
-  let md = html;
+  let md = html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "");
 
   // Process tables first before other tags get stripped
   md = parseHtmlTables(md);
@@ -240,11 +240,17 @@ function fallbackHtmlToMarkdown(html: string): string {
 }
 
 function cleanupMarkdown(md: string): string {
-  let cleaned = md;
-  cleaned = cleaned.replace(/\n{3,}/g, "\n\n");
-  cleaned = cleaned
-    .split("\n")
-    .map((l) => (l.trim().startsWith("|") ? l.trim() : l.trimEnd()))
-    .join("\n");
-  return cleaned.trim();
+  return md
+    .split(/(^```[^\n]*\n[\s\S]*?^```(?=\n|$))/gm)
+    .map((part, index) =>
+      index % 2
+        ? part
+        : part
+            .split("\n")
+            .map((l) => (l.trim().startsWith("|") ? l.trim() : l.trimEnd()))
+            .join("\n")
+            .replace(/\n{3,}/g, "\n\n")
+    )
+    .join("")
+    .trim();
 }

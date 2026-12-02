@@ -1,10 +1,18 @@
-import { NextResponse } from "next/server";
-import { db } from "@/lib/db";
-import { obfuscateText, ObfuscationRuleConfig } from "@/lib/obfuscator";
+import { readJsonObject, isObject } from "@/lib/requestBody";
+import { NextResponse, type NextRequest } from "next/server";
+import { authorizeRequest } from "@/lib/auth";
+import { db, loadScrubTerms, reportDatabaseError } from "@/lib/db";
+import { obfuscateText, type ObfuscationRuleConfig } from "@/lib/obfuscator";
 
-export async function POST(request: Request) {
+export async function POST(request: NextRequest) {
+  const denied = await authorizeRequest(request);
+  if (denied) return denied;
+
+  const parsed = await readJsonObject(request);
+  if (parsed.error) return parsed.error;
+
   try {
-    const body = await request.json();
+    const body = parsed.body;
     const { text, config = {}, saveRecord = true, title } = body;
 
     if (!text || typeof text !== "string") {
@@ -14,18 +22,34 @@ export async function POST(request: Request) {
       );
     }
 
-    // Retrieve active custom terms from database
-    const dbTerms = await db.customTerm.findMany({
-      select: { term: true, replacement: true },
-    });
+    if (!isObject(config) || typeof saveRecord !== "boolean" ||
+        (title !== undefined && typeof title !== "string")) {
+      return NextResponse.json({ error: "Invalid obfuscation options" }, { status: 400 });
+    }
 
-    const mergedConfig: ObfuscationRuleConfig = {
-      ...config,
-      customTerms: [
-        ...(config.customTerms || []),
-        ...dbTerms.map((t) => ({ term: t.term, replacement: t.replacement })),
-      ],
-    };
+    const flags = ["maskIps", "maskEmails", "maskHostnames", "maskUsers", "maskSecrets",
+      "maskDbUrls", "maskUuids", "maskMacs", "useCustomTerms"] as const;
+    const mergedConfig: ObfuscationRuleConfig = {};
+    for (const flag of flags) {
+      const value = config[flag];
+      if (value !== undefined && typeof value !== "boolean") {
+        return NextResponse.json({ error: `Invalid option: ${flag}` }, { status: 400 });
+      }
+      mergedConfig[flag] = value;
+    }
+
+    const { customTerms = [] } = config;
+    if (!Array.isArray(customTerms) || customTerms.length > 500 ||
+        !customTerms.every((term): term is NonNullable<ObfuscationRuleConfig["customTerms"]>[number] =>
+          isObject(term) && typeof term.term === "string" &&
+          (term.replacement == null || typeof term.replacement === "string"))) {
+      return NextResponse.json({ error: "Invalid custom terms" }, { status: 400 });
+    }
+
+    if (mergedConfig.useCustomTerms !== false) {
+      const dbTerms = await loadScrubTerms();
+      mergedConfig.customTerms = [...customTerms, ...dbTerms];
+    }
 
     const result = obfuscateText(text, mergedConfig);
 
@@ -56,7 +80,7 @@ export async function POST(request: Request) {
       recordId,
     });
   } catch (error) {
-    console.error("Obfuscation API error:", error);
+    reportDatabaseError("Obfuscation API error:", error);
     return NextResponse.json(
       { error: "Failed to process obfuscation request" },
       { status: 500 }

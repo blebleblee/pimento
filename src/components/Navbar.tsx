@@ -1,7 +1,7 @@
 "use client";
 
 import { LogOut, History, Shield, BookOpen, RotateCcw, Sparkles } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { useState } from "react";
 
 export type ActiveTab = "obfuscate" | "deai" | "deobfuscate";
 
@@ -20,17 +20,22 @@ export function Navbar({
   onOpenHistory,
   onOpenTerms,
 }: NavbarProps) {
-  const router = useRouter();
+  const [logoutError, setLogoutError] = useState(false);
 
   const handleLogout = async () => {
-    await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/login");
-    router.refresh();
+    setLogoutError(false);
+    try {
+      const response = await fetch("/api/auth/logout", { method: "POST" });
+      if (!response.ok) throw new Error("Logout failed");
+      window.location.replace("/login");
+    } catch {
+      setLogoutError(true);
+    }
   };
 
   return (
     <header className="border-b border-gray-800/80 bg-[#11141c]/95 backdrop-blur-md sticky top-0 z-40">
-      <div className="max-w-[1920px] w-full mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <div className="max-w-[1920px] w-full mx-auto flex flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-6 lg:h-16 lg:flex-nowrap lg:px-8 lg:py-0">
         {/* Brand */}
         <div className="flex items-center gap-3">
           <button
@@ -50,8 +55,12 @@ export function Navbar({
         </div>
 
         {/* Primary Workflow Tabs */}
-        <nav className="flex items-center gap-1 bg-[#0b0d13] p-1 rounded-xl border border-gray-800/80">
+        <nav
+          aria-label="Workspaces"
+          className="order-last flex w-full flex-wrap items-center justify-center gap-1 rounded-xl border border-gray-800/80 bg-[#0b0d13] p-1 lg:order-none lg:w-auto lg:flex-nowrap"
+        >
           <button
+            aria-pressed={activeTab === "obfuscate"}
             onClick={() => setActiveTab("obfuscate")}
             className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
               activeTab === "obfuscate"
@@ -64,6 +73,7 @@ export function Navbar({
           </button>
 
           <button
+            aria-pressed={activeTab === "deai"}
             onClick={() => setActiveTab("deai")}
             className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
               activeTab === "deai"
@@ -76,6 +86,7 @@ export function Navbar({
           </button>
 
           <button
+            aria-pressed={activeTab === "deobfuscate"}
             onClick={() => setActiveTab("deobfuscate")}
             className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
               activeTab === "deobfuscate"
@@ -90,7 +101,7 @@ export function Navbar({
 
         {/* Right Config & Utility Actions */}
         <div className="flex items-center gap-2 sm:gap-3">
-          {/* History Button (Config / Drawer) */}
+          {/* History Button (Modal/Drawer) */}
           <button
             onClick={onOpenHistory}
             title="Browse Scrubbed Sessions & Records"
@@ -105,7 +116,7 @@ export function Navbar({
             )}
           </button>
 
-          {/* Custom Terms Button (Config / Drawer) */}
+          {/* Custom Terms Button (Modal/Drawer) */}
           <button
             onClick={onOpenTerms}
             title="Configure Custom Dictionary Terms"
@@ -125,6 +136,9 @@ export function Navbar({
           >
             <LogOut className="w-4 h-4" />
           </button>
+          {logoutError && (
+            <span className="text-xs text-rose-400">Logout failed</span>
+          )}
         </div>
       </div>
     </header>

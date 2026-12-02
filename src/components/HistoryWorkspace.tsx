@@ -17,7 +17,6 @@ import {
   Columns,
   Table,
   ShieldCheck,
-  Eye,
 } from "lucide-react";
 
 interface RecordItem {
@@ -30,16 +29,27 @@ interface RecordItem {
   createdAt: string;
 }
 
+type RecordSummary = Pick<RecordItem, "id" | "title" | "createdAt" | "stats">;
+const PAGE_SIZE = 50;
+
 interface HistoryWorkspaceProps {
+  onRecordsDeleted?: () => void;
   onDeobfuscateSelect?: (mapping: Record<string, string>) => void;
   isActive?: boolean;
 }
 
-export function HistoryWorkspace({ onDeobfuscateSelect, isActive }: HistoryWorkspaceProps) {
-  const [records, setRecords] = useState<RecordItem[]>([]);
+export function HistoryWorkspace({
+  onDeobfuscateSelect,
+  onRecordsDeleted,
+  isActive,
+}: HistoryWorkspaceProps) {
+  const [records, setRecords] = useState<RecordSummary[]>([]);
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
+  const [loadedRecord, setLoadedRecord] = useState<RecordItem | null>(null);
   const [totalCount, setTotalCount] = useState<number>(0);
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(0);
+  const [refreshVersion, setRefreshVersion] = useState(0);
   const [searchQuery, setSearchQuery] = useState("");
   const [copied, setCopied] = useState(false);
   const [wrapLines, setWrapLines] = usePersistedState<boolean>("pimento_pref_wrap_history", true);
@@ -49,37 +59,70 @@ export function HistoryWorkspace({ onDeobfuscateSelect, isActive }: HistoryWorks
   );
   const [showCleanupMenu, setShowCleanupMenu] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [detailError, setDetailError] = useState<string | null>(null);
 
-  const fetchRecords = useCallback(async () => {
-    try {
-      const res = await fetch(`/api/records?q=${encodeURIComponent(searchQuery)}`);
-      const data = await res.json();
-      if (res.ok && data.records) {
-        setRecords(data.records);
-        setTotalCount(data.totalCount || data.records.length);
-        if (!selectedRecordId && data.records.length > 0) {
-          setSelectedRecordId(data.records[0].id);
+  const fetchRecords = useCallback(
+    async (signal?: AbortSignal) => {
+      try {
+        const res = await fetch(
+          `/api/records?view=summary&limit=${PAGE_SIZE}&offset=${page * PAGE_SIZE}&q=${encodeURIComponent(
+            searchQuery
+          )}`,
+          { signal }
+        );
+        const data = await res.json();
+        if (signal?.aborted) return;
+        if (!res.ok) throw new Error(data.error);
+        const nextRecords: RecordSummary[] = data.records;
+        const lastPage = Math.max(0, Math.ceil(data.totalCount / PAGE_SIZE) - 1);
+        if (page > lastPage) {
+          setPage(lastPage);
+          return;
         }
+        setRecords(nextRecords);
+        setTotalCount(data.totalCount);
+        setSelectedRecordId((current) =>
+          nextRecords.some((record) => record.id === current) ? current : nextRecords[0]?.id ?? null
+        );
+      } catch (error) {
+        if (!signal?.aborted) {
+          setStatusMessage("Failed to load records.");
+          console.error("Failed to load records", error);
+        }
+      } finally {
+        if (!signal?.aborted) setLoading(false);
       }
-    } catch (err) {
-      console.error("Failed to load records:", err);
-    } finally {
-      setLoading(false);
-    }
-  }, [searchQuery, selectedRecordId]);
+    },
+    [page, searchQuery]
+  );
 
   useEffect(() => {
-    if (isActive) {
-      fetchRecords();
-    }
-  }, [isActive, fetchRecords]);
+    const controller = new AbortController();
+    const timer = setTimeout(() => fetchRecords(controller.signal), 200);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [fetchRecords, refreshVersion, isActive]);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      fetchRecords();
-    }, 200);
-    return () => clearTimeout(timer);
-  }, [fetchRecords]);
+    if (!selectedRecordId) {
+      setLoadedRecord(null);
+      return;
+    }
+    const controller = new AbortController();
+    setDetailError(null);
+    fetch(`/api/records?id=${encodeURIComponent(selectedRecordId)}`, { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Could not load this session.");
+        const { record } = await response.json();
+        if (!controller.signal.aborted) setLoadedRecord(record);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setDetailError("Could not load this session.");
+      });
+    return () => controller.abort();
+  }, [selectedRecordId, refreshVersion]);
 
   const handleDelete = async (id: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
@@ -87,14 +130,8 @@ export function HistoryWorkspace({ onDeobfuscateSelect, isActive }: HistoryWorks
     try {
       const res = await fetch(`/api/records?id=${id}`, { method: "DELETE" });
       if (res.ok) {
-        setRecords((prev) => {
-          const filtered = prev.filter((r) => r.id !== id);
-          if (selectedRecordId === id) {
-            setSelectedRecordId(filtered.length > 0 ? filtered[0].id : null);
-          }
-          return filtered;
-        });
-        setTotalCount((prev) => Math.max(0, prev - 1));
+        setRefreshVersion((v) => v + 1);
+        if (onRecordsDeleted) onRecordsDeleted();
       }
     } catch (err) {
       console.error("Delete failed:", err);
@@ -115,9 +152,9 @@ export function HistoryWorkspace({ onDeobfuscateSelect, isActive }: HistoryWorks
       if (res.ok) {
         setStatusMessage(`Pruned ${data.deleted} records & compacted SQLite database.`);
         setTimeout(() => setStatusMessage(null), 3500);
-        setSelectedRecordId(null);
-        await fetchRecords();
+        setRefreshVersion((v) => v + 1);
         setShowCleanupMenu(false);
+        if (onRecordsDeleted) onRecordsDeleted();
       }
     } catch (err) {
       console.error("Pruning failed:", err);
@@ -134,9 +171,8 @@ export function HistoryWorkspace({ onDeobfuscateSelect, isActive }: HistoryWorks
     }
   };
 
-  const activeRecord = records.find((r) => r.id === selectedRecordId) || records[0];
-  const activeStats: Record<string, number> = activeRecord?.stats ? JSON.parse(activeRecord.stats) : {};
-  const activeMapping: Record<string, string> = activeRecord?.mapping ? JSON.parse(activeRecord.mapping) : {};
+  const activeStats: Record<string, number> = loadedRecord?.stats ? JSON.parse(loadedRecord.stats) : {};
+  const activeMapping: Record<string, string> = loadedRecord?.mapping ? JSON.parse(loadedRecord.mapping) : {};
 
   return (
     <div className="w-full h-full flex flex-col min-h-0 space-y-3">
@@ -147,13 +183,15 @@ export function HistoryWorkspace({ onDeobfuscateSelect, isActive }: HistoryWorks
             <Check className="w-4 h-4 text-emerald-400" />
             <span>{statusMessage}</span>
           </div>
-          <button onClick={() => setStatusMessage(null)} className="text-gray-400 hover:text-white cursor-pointer">✕</button>
+          <button onClick={() => setStatusMessage(null)} className="text-gray-400 hover:text-white cursor-pointer">
+            ✕
+          </button>
         </div>
       )}
 
       {/* Main Master-Detail Flex Layout (fills full height and width) */}
       <div className="flex-1 flex flex-col md:flex-row items-stretch gap-4 min-h-0 overflow-hidden">
-        {/* Left Column: Master Sessions List (Fixed width, full height) */}
+        {/* Left Column: Master Sessions List (Dedicated width, full height) */}
         <div className="w-full md:w-80 lg:w-96 flex flex-col bg-[#11141c] border border-gray-800 rounded-2xl overflow-hidden flex-shrink-0">
           {/* Search & Actions Header */}
           <div className="p-3 border-b border-gray-800/80 bg-[#0e1118] space-y-2 flex-shrink-0">
@@ -162,7 +200,10 @@ export function HistoryWorkspace({ onDeobfuscateSelect, isActive }: HistoryWorks
               <input
                 type="text"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => {
+                  setPage(0);
+                  setSearchQuery(e.target.value);
+                }}
                 placeholder="Search by title or token..."
                 className="w-full pl-8 pr-3 py-1.5 bg-[#07080b] border border-gray-800 rounded-xl text-xs text-gray-200 placeholder-gray-500 focus:outline-none focus:border-emerald-500/60 font-sans"
               />
@@ -170,7 +211,7 @@ export function HistoryWorkspace({ onDeobfuscateSelect, isActive }: HistoryWorks
 
             <div className="flex items-center justify-between text-xs text-gray-400 pt-0.5">
               <span className="text-[11px] font-mono text-gray-500">
-                {records.length} {records.length === 1 ? "record" : "records"}
+                {totalCount} {totalCount === 1 ? "record" : "records"}
               </span>
 
               {/* Retention Menu */}
@@ -215,6 +256,30 @@ export function HistoryWorkspace({ onDeobfuscateSelect, isActive }: HistoryWorks
                 )}
               </div>
             </div>
+
+            {totalCount > PAGE_SIZE && (
+              <div className="flex items-center justify-between pt-1 text-[11px] text-gray-400 border-t border-gray-800/60">
+                <button
+                  type="button"
+                  disabled={page === 0}
+                  onClick={() => setPage((current) => current - 1)}
+                  className="px-2 py-0.5 rounded bg-gray-800 hover:bg-gray-700 disabled:opacity-40 cursor-pointer"
+                >
+                  Prev
+                </button>
+                <span>
+                  {page + 1} / {Math.ceil(totalCount / PAGE_SIZE)}
+                </span>
+                <button
+                  type="button"
+                  disabled={(page + 1) * PAGE_SIZE >= totalCount}
+                  onClick={() => setPage((current) => current + 1)}
+                  className="px-2 py-0.5 rounded bg-gray-800 hover:bg-gray-700 disabled:opacity-40 cursor-pointer"
+                >
+                  Next
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Session Cards List */}
@@ -229,12 +294,12 @@ export function HistoryWorkspace({ onDeobfuscateSelect, isActive }: HistoryWorks
                 <FileText className="w-8 h-8 text-gray-600 mx-auto mb-2" />
                 <p className="font-semibold text-gray-400">No records found</p>
                 <p className="text-[11px] text-gray-600 mt-1">
-                  {searchQuery ? "Try another search term" : "Scrubbed sessions appear here"}
+                  {searchQuery ? "Try another search query" : "Scrubbed sessions appear here"}
                 </p>
               </div>
             ) : (
               records.map((rec) => {
-                const isSelected = activeRecord?.id === rec.id;
+                const isSelected = selectedRecordId === rec.id;
                 const statsObj: Record<string, number> = rec.stats ? JSON.parse(rec.stats) : {};
                 const dateStr = new Date(rec.createdAt).toLocaleString(undefined, {
                   month: "short",
@@ -298,17 +363,17 @@ export function HistoryWorkspace({ onDeobfuscateSelect, isActive }: HistoryWorks
 
         {/* Right Column: Spacious Detail Inspector (Expands to fill remaining width & height) */}
         <div className="flex-1 bg-[#11141c] border border-gray-800 rounded-2xl overflow-hidden flex flex-col min-w-0 min-h-0">
-          {activeRecord ? (
+          {loadedRecord ? (
             <div className="flex flex-col h-full min-h-0">
               {/* Detail Header */}
               <div className="p-3 sm:px-5 border-b border-gray-800/80 bg-[#0e1118] flex flex-wrap items-center justify-between gap-3 flex-shrink-0">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <h3 className="font-bold text-sm text-gray-100 truncate">
-                      {activeRecord.title || "Scrub Session"}
+                      {loadedRecord.title || "Scrub Session"}
                     </h3>
                     <span className="text-[10px] text-gray-500 font-mono hidden sm:inline">
-                      {new Date(activeRecord.createdAt).toLocaleString()}
+                      {new Date(loadedRecord.createdAt).toLocaleString()}
                     </span>
                   </div>
 
@@ -385,7 +450,7 @@ export function HistoryWorkspace({ onDeobfuscateSelect, isActive }: HistoryWorks
 
                   {/* Copy Button */}
                   <button
-                    onClick={() => copyText(activeRecord.obfuscatedText)}
+                    onClick={() => copyText(loadedRecord.obfuscatedText)}
                     className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium shadow-md transition flex items-center gap-1.5 cursor-pointer"
                   >
                     {copied ? (
@@ -426,7 +491,7 @@ export function HistoryWorkspace({ onDeobfuscateSelect, isActive }: HistoryWorks
                         Sanitized Text (Safe for LLM &amp; Jira)
                       </span>
                       <span className="text-[11px] font-mono text-gray-500">
-                        {activeRecord.obfuscatedText.length.toLocaleString()} characters
+                        {loadedRecord.obfuscatedText.length.toLocaleString()} characters
                       </span>
                     </div>
                     <pre
@@ -434,7 +499,7 @@ export function HistoryWorkspace({ onDeobfuscateSelect, isActive }: HistoryWorks
                         wrapLines ? "whitespace-pre-wrap break-all break-words" : "whitespace-pre overflow-x-auto"
                       }`}
                     >
-                      {activeRecord.obfuscatedText}
+                      {loadedRecord.obfuscatedText}
                     </pre>
                   </div>
                 )}
@@ -446,7 +511,7 @@ export function HistoryWorkspace({ onDeobfuscateSelect, isActive }: HistoryWorks
                       <div className="px-3.5 py-2 bg-[#16121a] border-b border-gray-800 flex items-center justify-between text-xs">
                         <span className="font-semibold text-rose-400">Original (Confidential)</span>
                         <span className="text-[11px] text-gray-500 font-mono">
-                          {activeRecord.originalText.length.toLocaleString()} chars
+                          {loadedRecord.originalText.length.toLocaleString()} chars
                         </span>
                       </div>
                       <pre
@@ -454,7 +519,7 @@ export function HistoryWorkspace({ onDeobfuscateSelect, isActive }: HistoryWorks
                           wrapLines ? "whitespace-pre-wrap break-all break-words" : "whitespace-pre overflow-x-auto"
                         }`}
                       >
-                        {activeRecord.originalText}
+                        {loadedRecord.originalText}
                       </pre>
                     </div>
 
@@ -462,7 +527,7 @@ export function HistoryWorkspace({ onDeobfuscateSelect, isActive }: HistoryWorks
                       <div className="px-3.5 py-2 bg-[#121620] border-b border-gray-800 flex items-center justify-between text-xs">
                         <span className="font-semibold text-emerald-400">Sanitized (Safe)</span>
                         <span className="text-[11px] text-gray-500 font-mono">
-                          {activeRecord.obfuscatedText.length.toLocaleString()} chars
+                          {loadedRecord.obfuscatedText.length.toLocaleString()} chars
                         </span>
                       </div>
                       <pre
@@ -470,7 +535,7 @@ export function HistoryWorkspace({ onDeobfuscateSelect, isActive }: HistoryWorks
                           wrapLines ? "whitespace-pre-wrap break-all break-words" : "whitespace-pre overflow-x-auto"
                         }`}
                       >
-                        {activeRecord.obfuscatedText}
+                        {loadedRecord.obfuscatedText}
                       </pre>
                     </div>
                   </div>
@@ -531,7 +596,9 @@ export function HistoryWorkspace({ onDeobfuscateSelect, isActive }: HistoryWorks
           ) : (
             <div className="h-full flex flex-col items-center justify-center text-gray-500 p-8">
               <Layers className="w-10 h-10 mb-2 text-gray-600" />
-              <span className="text-xs">Select a session on the left to inspect</span>
+              <span className="text-xs">
+                {detailError ?? (selectedRecordId ? "Loading session..." : "Select a session on the left to inspect")}
+              </span>
             </div>
           )}
         </div>

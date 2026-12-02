@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from "react";
 import {
   Copy,
   Check,
@@ -69,6 +69,7 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
 
   // Storage / Privacy options
   const [saveToHistory, setSaveToHistory] = usePersistedState<boolean>("pimento_pref_save_to_history", true);
+  const activeRequest = useRef<AbortController | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Drag and drop state
@@ -86,7 +87,6 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
     paneHeight,
     containerRef,
     isResizingSplit,
-    isResizingHeight,
     onSplitResizeStart,
     onHeightResizeStart,
     resetPanes,
@@ -100,86 +100,96 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
     storageKey: "pimento_shared_workspace_layout",
   });
 
-  const getScrubConfig = () => ({
-    maskIps,
-    maskEmails,
-    maskHostnames,
-    maskUsers,
-    maskSecrets,
-    maskDbUrls,
-    maskUuids,
-    maskMacs,
-    useCustomTerms,
-  });
-
-  const handleObfuscate = async (autoCopy = false) => {
-    if (!inputText.trim()) return;
-    setLoading(true);
+  useLayoutEffect(() => {
+    setResult(null);
     setErrorMessage(null);
+    setLoading(false);
+    return () => {
+      activeRequest.current?.abort();
+      activeRequest.current = null;
+    };
+  }, [inputText, maskIps, maskEmails, maskHostnames, maskUsers, maskSecrets,
+    maskDbUrls, maskUuids, maskMacs, useCustomTerms]);
 
-    const config = getScrubConfig();
-
-    try {
-      const res = await fetch("/api/obfuscate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          text: inputText,
-          title: title.trim() || undefined,
-          config,
-          saveRecord: saveToHistory,
-        }),
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        if (data.result) {
-          setResult(data.result);
-          if (autoCopy) {
-            await copyToClipboard(data.result.obfuscatedText);
-          }
-          if (saveToHistory && onRecordSaved) {
-            onRecordSaved();
-          }
-          return;
-        }
-      }
-
-      // If server returned an error (e.g. payload too large or database issue),
-      // seamlessly fallback to client-side obfuscation so user is never blocked!
-      console.warn("Server API returned non-OK status. Falling back to local browser scrubbing.");
-      const localResult = obfuscateText(inputText, config);
-      setResult(localResult);
-      setErrorMessage("Notice: Text was scrubbed locally in your browser (not saved to database).");
-      if (autoCopy) {
-        await copyToClipboard(localResult.obfuscatedText);
-      }
-    } catch (err: unknown) {
-      console.warn("Network/API error during obfuscation. Executing local browser scrubbing:", err);
-      // Fallback locally
-      const localResult = obfuscateText(inputText, config);
-      setResult(localResult);
-      setErrorMessage("Scrubbed locally in offline mode.");
-      if (autoCopy) {
-        await copyToClipboard(localResult.obfuscatedText);
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const copyToClipboard = async (textToCopy?: string) => {
-    const text = textToCopy || result?.obfuscatedText;
+  const copyToClipboard = useCallback(async (textToCopy?: string) => {
+    const text = textToCopy ?? result?.obfuscatedText;
     if (!text) return;
 
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
       setTimeout(() => setCopied(false), 2200);
-    } catch (err) {
-      console.error("Failed to copy:", err);
+    } catch (error) {
+      console.error("Failed to copy", error);
     }
-  };
+  }, [result]);
+
+  const handleObfuscate = useCallback(async (autoCopy = false) => {
+    if (!inputText.trim() || activeRequest.current) return;
+    const controller = new AbortController();
+    activeRequest.current = controller;
+    const { signal } = controller;
+    setLoading(true);
+    setErrorMessage(null);
+    setResult(null);
+
+    const config = {
+      maskIps, maskEmails, maskHostnames, maskUsers, maskSecrets, maskDbUrls,
+      maskUuids, maskMacs, useCustomTerms,
+    };
+
+    try {
+      let response: Response | undefined;
+      if (saveToHistory) {
+        response = await fetch("/api/obfuscate", {
+          method: "POST",
+          signal,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: inputText, title: title.trim() || undefined, config, saveRecord: true }),
+        }).catch(() => undefined);
+        if (signal.aborted) return;
+        if (response?.ok) {
+          const data = await response.json();
+          if (signal.aborted) return;
+          setResult(data.result);
+          if (autoCopy) await copyToClipboard(data.result.obfuscatedText);
+          if (data.recordId) onRecordSaved?.();
+          return;
+        }
+      }
+
+      let customTerms = [];
+      if (useCustomTerms) {
+        const terms = await fetch("/api/terms?view=scrub", { signal }).then(async (res) => {
+          if (!res.ok) throw new Error("Custom terms unavailable");
+          return (await res.json()).terms;
+        }).catch(() => null);
+        if (signal.aborted) return;
+        if (!terms) {
+          setErrorMessage("Custom terms are unavailable. Reconnect or turn off Custom Terms to scrub locally.");
+          return;
+        }
+        customTerms = terms;
+      }
+
+      const localResult = obfuscateText(inputText, { ...config, customTerms });
+      setResult(localResult);
+      if (saveToHistory) {
+        setErrorMessage(response
+          ? "Scrubbed locally. The server could not confirm a history save."
+          : "Scrubbed locally. Check history to see whether the server saved the request.");
+      }
+      if (autoCopy) await copyToClipboard(localResult.obfuscatedText);
+    } catch {
+      if (!signal.aborted) setErrorMessage("Scrubbing could not complete. Try again.");
+    } finally {
+      if (activeRequest.current === controller) {
+        activeRequest.current = null;
+        setLoading(false);
+      }
+    }
+  }, [inputText, maskIps, maskEmails, maskHostnames, maskUsers, maskSecrets, maskDbUrls,
+    maskUuids, maskMacs, useCustomTerms, saveToHistory, title, copyToClipboard, onRecordSaved]);
 
   const pasteFromClipboard = async () => {
     try {
@@ -269,20 +279,7 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [
-    inputText,
-    maskIps,
-    maskEmails,
-    maskHostnames,
-    maskUsers,
-    maskSecrets,
-    maskDbUrls,
-    maskUuids,
-    maskMacs,
-    useCustomTerms,
-    title,
-    saveToHistory,
-  ]);
+  }, [handleObfuscate]);
 
   const totalReplacements = result
     ? Object.values(result.stats || {}).reduce((acc, c) => acc + c, 0)

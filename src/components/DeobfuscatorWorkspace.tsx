@@ -19,6 +19,7 @@ import {
   Code2,
   Database,
 } from "lucide-react";
+import { isTokenMapping } from "@/lib/obfuscator";
 
 interface RecordOption {
   id: string;
@@ -34,12 +35,15 @@ interface DeobfuscatorWorkspaceProps {
 export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceProps) {
   const [inputText, setInputText] = useState("");
   const [recentRecords, setRecentRecords] = useState<RecordOption[]>([]);
-  const [selectedRecordId, setSelectedRecordId] = useState<string>("");
-  const [customMappingJson, setCustomMappingJson] = useState("");
+  const [selectedRecordId, setSelectedRecordId] = useState<string>("custom");
+  const [customMappingJson, setCustomMappingJson] = useState(() =>
+    initialMapping ? JSON.stringify(initialMapping, null, 2) : ""
+  );
   const [showCustomMapping, setShowCustomMapping] = useState(false);
   const [restoredText, setRestoredText] = useState("");
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   // Layout & Word wrap state (matching Obfuscator & deAI)
   const [layoutMode, setLayoutMode] = usePersistedState<"split" | "stacked">(
@@ -71,17 +75,24 @@ export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceP
   });
 
   useEffect(() => {
-    fetch("/api/records?limit=25")
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.records) {
+    const controller = new AbortController();
+    fetch("/api/records?view=summary&limit=25", { signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error("Could not load saved dictionaries");
+        const data = await res.json();
+        if (data.records && !controller.signal.aborted) {
           setRecentRecords(data.records);
           if (data.records.length > 0 && !initialMapping) {
             setSelectedRecordId(data.records[0].id);
           }
         }
       })
-      .catch(console.error);
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setError("Could not load saved dictionaries.");
+        }
+      });
+    return () => controller.abort();
   }, [initialMapping]);
 
   useEffect(() => {
@@ -95,13 +106,18 @@ export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceP
   const handleDeobfuscate = async () => {
     if (!inputText.trim()) return;
     setLoading(true);
+    setError(null);
 
     try {
       let mappingToUse: Record<string, string> = {};
 
       if (selectedRecordId === "custom") {
         if (customMappingJson.trim()) {
-          mappingToUse = JSON.parse(customMappingJson);
+          const parsed = JSON.parse(customMappingJson);
+          if (!isTokenMapping(parsed)) {
+            throw new Error("Invalid dictionary mapping format.");
+          }
+          mappingToUse = parsed;
         }
       } else {
         const found = recentRecords.find((r) => r.id === selectedRecordId);
@@ -123,9 +139,11 @@ export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceP
       const data = await res.json();
       if (res.ok && data.originalText !== undefined) {
         setRestoredText(data.originalText);
+      } else {
+        throw new Error(data.error || "De-obfuscation failed.");
       }
-    } catch (err) {
-      console.error("De-obfuscation error:", err);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "De-obfuscation error");
     } finally {
       setLoading(false);
     }
@@ -149,6 +167,7 @@ export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceP
           </div>
           <div className="flex-1">
             <select
+              disabled={loading}
               value={selectedRecordId}
               onChange={(e) => {
                 setSelectedRecordId(e.target.value);
@@ -250,6 +269,13 @@ export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceP
         </div>
       </div>
 
+      {error && (
+        <div className="p-3 bg-rose-500/10 border border-rose-500/30 rounded-xl text-rose-300 text-xs flex items-center justify-between">
+          <span>{error}</span>
+          <button onClick={() => setError(null)} className="text-gray-400 hover:text-white">✕</button>
+        </div>
+      )}
+
       {/* Optional Custom JSON Mapping Panel */}
       {showCustomMapping && (
         <div className="bg-[#141822] border border-gray-800/80 rounded-2xl p-4 shadow-lg shadow-black/40 animate-fadeIn">
@@ -259,12 +285,13 @@ export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceP
             </label>
             <button
               onClick={() => setShowCustomMapping(false)}
-              className="text-xs text-gray-500 hover:text-gray-300 transition"
+              className="text-xs text-gray-500 hover:text-gray-300 transition cursor-pointer"
             >
               Hide Panel
             </button>
           </div>
           <textarea
+            disabled={loading}
             value={customMappingJson}
             onChange={(e) => setCustomMappingJson(e.target.value)}
             rows={3}
@@ -306,6 +333,7 @@ export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceP
 
             <div className="flex items-center gap-2">
               <button
+                disabled={loading}
                 onClick={async () => {
                   try {
                     const clip = await navigator.clipboard.readText();
@@ -314,7 +342,7 @@ export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceP
                     // ignore
                   }
                 }}
-                className="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-lg bg-gray-800/60 hover:bg-gray-800 text-gray-300 hover:text-white border border-gray-700/60 transition cursor-pointer"
+                className="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-lg bg-gray-800/60 hover:bg-gray-800 text-gray-300 hover:text-white border border-gray-700/60 transition cursor-pointer disabled:opacity-50"
               >
                 <ClipboardPaste className="w-3.5 h-3.5 text-emerald-400" />
                 <span>Paste</span>
@@ -322,6 +350,7 @@ export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceP
 
               {inputText && (
                 <button
+                  disabled={loading}
                   onClick={() => {
                     setInputText("");
                     setRestoredText("");
@@ -338,6 +367,7 @@ export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceP
           {/* Body */}
           <div className="p-4 flex-1 flex flex-col min-h-0 bg-[#0e1118]">
             <textarea
+              disabled={loading}
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
               placeholder="e.g. The root cause is that [USER_1] cannot access host [HOST_1] on [IP_1]..."

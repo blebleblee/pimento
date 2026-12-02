@@ -44,10 +44,10 @@
 - **Drag & Drop File Upload:** Drop `.log`, `.txt`, `.json`, `.csv`, or `.har` files directly into the input window.
 - **Download & Export:**
   - Download sanitized text directly as `.txt`.
-  - Export the synthetic token dictionary as `.json` for team sharing or archiving.
+  - Export the token dictionary as `.json` for authorized restoration. The dictionary contains the original sensitive values.
 - **Large Log & Offline Reliability:**
   - Automatic browser-side fallback if server payload limits are exceeded.
-  - **Incognito Mode:** Scrub massive dumps without saving records to the database.
+  - **Incognito Mode:** Scrub in the browser by default. Enable History Saving to upload and save a record. Custom terms are fetched separately from the server.
   - DOM freeze protection: Diff view caps rendered badges at 1,500 elements for ultra-smooth scrolling on huge files.
 - **Hotkeys & Fast Actions:**
   - Press <kbd>Cmd</kbd>/<kbd>Ctrl</kbd> + <kbd>Enter</kbd> to scrub & copy immediately.
@@ -55,14 +55,24 @@
 
 ### 🔒 5. Authentication & Privacy
 - Single password protection via `APP_PASSWORD`.
-- Optional **"Remember me for 30 days"** session token.
+- Optional **"Remember me for 30 days"** session token. Changing either the password or signing key invalidates existing sessions.
 - Fully self-hosted: zero external telemetry or API calls.
+
+---
+
+## What changed
+
+- **Authentication.** Set an application password and a random signing key before startup. The API validates sessions independently, throttles failed login attempts, and limits request sizes. Upgrading from an older local build or changing either credential requires users to sign in again.
+- **Scrubbing and restoration.** The scrubber covers more credential formats, IPv6 endpoints, and truncated private keys. Browser-local scrubbing is the default. It fetches custom terms separately, and sends the input to the server only when history saving is enabled. Restoration uses the selected dictionary in the browser. De-AI cleanup preserves code blocks and URL paths.
+- **History and deployment.** History is paginated and fetches full text only for the selected record. The container runs as a non-root user and initializes SQLite with restrictive file permissions. The same SQLite schema is used, and a startup smoke test verifies that legacy records and custom terms remain usable.
+
+Pimento has been tested locally, including a container build and HTTP verification in Podman and browser checks at desktop and mobile widths. This repository does not have a production deployment.
 
 ---
 
 ## 🚀 Quick Start with Docker Compose
 
-Run Pimento on your home server in seconds:
+Start Pimento locally with Docker Compose:
 
 1. Clone the repository:
    ```bash
@@ -70,25 +80,31 @@ Run Pimento on your home server in seconds:
    cd pimento
    ```
 
-2. Create your `.env` file (or use defaults):
+2. Create your `.env` file:
    ```bash
    cp .env.example .env
    ```
-   Edit `.env` to set your desired password:
+   Set a strong password and generate a signing key with `openssl rand -hex 32`:
    ```env
    APP_PASSWORD="your-strong-password"
-   AUTH_SECRET="random-string-used-to-sign-session-cookies"
+   AUTH_SECRET="<paste the generated signing key>"
    PORT=3000
    ```
 
 3. Launch with Docker Compose:
    ```bash
-   docker compose up -d
+   docker compose up -d --build
    ```
 
-4. Open your browser at `http://<your-server-ip>:3000`:
-   - Enter your `APP_PASSWORD` (default: `changeme`).
+4. Open `http://localhost:3000` (or use the port you set in `.env`):
+   - Enter your `APP_PASSWORD`.
    - Check **"Remember me for 30 days"** to bypass login on future visits.
+
+---
+
+## First production deployment
+
+Put Pimento behind an HTTPS reverse proxy and restrict direct access to the app port. Set deployment-specific credentials through your environment or a protected `.env` file. If you reuse a local SQLite volume, back it up before starting the updated container. After startup, verify login, redaction, and one saved record through the HTTPS URL.
 
 ---
 
@@ -96,9 +112,9 @@ Run Pimento on your home server in seconds:
 
 | Variable | Default | Description |
 |---|---|---|
-| `APP_PASSWORD` | `changeme` | Admin password required to access the web interface. |
-| `AUTH_SECRET` | `pimento-default-session-secret...` | Secret key used to sign JWT authentication cookies. |
-| `DATABASE_URL` | `file:/app/data/pimento.db` (Docker) or `file:./dev.db` (local) | SQLite database connection string. |
+| `APP_PASSWORD` | Required | Admin password required to access the web interface. |
+| `AUTH_SECRET` | Required | Random session signing key of at least 32 bytes. |
+| `DATABASE_URL` | `file:/app/data/pimento.db` (Compose). Local setup uses the value in `.env`. | SQLite database connection string. |
 | `PORT` | `3000` | Port exposed by the application server. |
 
 ---
@@ -108,6 +124,8 @@ Run Pimento on your home server in seconds:
 ```bash
 # Install dependencies
 npm install
+
+# Copy .env.example to .env and set APP_PASSWORD and AUTH_SECRET
 
 # Initialize local SQLite database
 npx prisma db push
@@ -125,13 +143,24 @@ npx tsc --noEmit
 npm run build
 ```
 
+Run the production smoke checks with Node.js 22 after building:
+
+```bash
+npm exec -- playwright install chromium
+npm run test:smoke
+```
+
+The smoke checks start a loopback server and populate a temporary SQLite database from a legacy fixture. The Gitea workflow runs these checks alongside lint, unit tests, and the production build.
+
 ---
 
 ## 📁 Data Persistence & Backups
 
-All history records and custom terms are saved in a single SQLite database file:
+Saved history contains original text and restoration dictionaries. Pimento stores these records and custom terms in a single SQLite database file:
 - **In Docker:** Stored in the `pimento_data` volume at `/app/data/pimento.db`.
-- **To Backup:** Simply copy `pimento.db` from your data volume:
+- **To back up:** Stop Pimento so SQLite can finish pending writes, copy the database, then restart the service. Store the copy with the same access restrictions as the live database.
   ```bash
+  docker compose stop pimento
   docker cp pimento:/app/data/pimento.db ./backup-pimento.db
+  docker compose start pimento
   ```

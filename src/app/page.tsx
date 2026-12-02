@@ -20,10 +20,10 @@ export default function HomePage() {
 
   const refreshCount = async () => {
     try {
-      const res = await fetch("/api/records?limit=100");
+      const res = await fetch("/api/records?countOnly=true");
       const data = await res.json();
-      if (data.records) {
-        setRecordCount(data.records.length);
+      if (res.ok && typeof data.totalCount === "number") {
+        setRecordCount(data.totalCount);
       }
     } catch (err) {
       console.error(err);
@@ -125,6 +125,7 @@ export default function HomePage() {
             <div className="flex-1 flex flex-col min-h-0 overflow-hidden p-4 sm:p-5">
               <HistoryWorkspace
                 onDeobfuscateSelect={handleDeobfuscateSelect}
+                onRecordsDeleted={refreshCount}
                 isActive={showHistoryModal}
               />
             </div>

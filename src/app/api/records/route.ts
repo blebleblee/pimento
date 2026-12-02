@@ -1,11 +1,39 @@
-import { NextResponse } from "next/server";
-import { db } from "@/lib/db";
+import { NextResponse, type NextRequest } from "next/server";
+import { authorizeRequest } from "@/lib/auth";
+import { db, reportDatabaseError } from "@/lib/db";
 
-export async function GET(request: Request) {
+export async function GET(request: NextRequest) {
+  const denied = await authorizeRequest(request);
+  if (denied) return denied;
+
   try {
     const { searchParams } = new URL(request.url);
+    const id = searchParams.get("id");
+    const view = searchParams.get("view");
+    if (id) {
+      const record = view === "mapping"
+        ? await db.obfuscationRecord.findUnique({ where: { id }, select: { mapping: true } })
+        : await db.obfuscationRecord.findUnique({ where: { id } });
+      if (!record) return NextResponse.json({ error: "Record not found" }, { status: 404 });
+      return NextResponse.json({ record });
+    }
+
     const q = searchParams.get("q")?.trim() || "";
-    const limit = parseInt(searchParams.get("limit") || "50", 10);
+    const requestedLimit = searchParams.get("limit") ?? "50";
+    if (!/^\d+$/.test(requestedLimit) || Number(requestedLimit) < 1) {
+      return NextResponse.json({ error: "Invalid limit" }, { status: 400 });
+    }
+    const limit = Math.min(Number(requestedLimit), 100);
+    const requestedOffset = searchParams.get("offset") ?? "0";
+    const offset = Number(requestedOffset);
+    if (!/^\d+$/.test(requestedOffset) || !Number.isSafeInteger(offset)) {
+      return NextResponse.json({ error: "Invalid offset" }, { status: 400 });
+    }
+
+    if (searchParams.get("countOnly") === "true") {
+      const totalCount = await db.obfuscationRecord.count();
+      return NextResponse.json({ totalCount });
+    }
 
     const whereClause = q
       ? {
@@ -17,18 +45,25 @@ export async function GET(request: Request) {
         }
       : {};
 
-    const [records, totalCount] = await Promise.all([
-      db.obfuscationRecord.findMany({
-        where: whereClause,
-        orderBy: { createdAt: "desc" },
-        take: Math.min(limit, 100),
-      }),
+    const query = {
+      where: whereClause,
+      orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }],
+      skip: offset,
+      take: limit,
+    };
+    const [records, totalCount] = await db.$transaction([
+      view === "summary"
+        ? db.obfuscationRecord.findMany({
+            ...query,
+            select: { id: true, title: true, createdAt: true, stats: true },
+          })
+        : db.obfuscationRecord.findMany(query),
       db.obfuscationRecord.count({ where: whereClause }),
     ]);
 
     return NextResponse.json({ records, totalCount });
   } catch (error) {
-    console.error("Records fetch error:", error);
+    reportDatabaseError("Records fetch error:", error);
     return NextResponse.json(
       { error: "Failed to fetch records" },
       { status: 500 }
@@ -36,7 +71,10 @@ export async function GET(request: Request) {
   }
 }
 
-export async function DELETE(request: Request) {
+export async function DELETE(request: NextRequest) {
+  const denied = await authorizeRequest(request);
+  if (denied) return denied;
+
   try {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get("id");
@@ -44,25 +82,25 @@ export async function DELETE(request: Request) {
     const clearAll = searchParams.get("all") === "true";
 
     if (id) {
-      await db.obfuscationRecord.delete({
+      const result = await db.obfuscationRecord.deleteMany({
         where: { id },
       });
-      return NextResponse.json({ success: true, deleted: 1 });
+      return NextResponse.json({ success: true, deleted: result.count });
     }
 
     if (clearAll) {
       const result = await db.obfuscationRecord.deleteMany({});
       try {
-        await db.$executeRawUnsafe("VACUUM;");
+        await db.$executeRaw`VACUUM`;
       } catch (e) {
-        console.warn("VACUUM warning:", e);
+        reportDatabaseError("VACUUM warning:", e);
       }
       return NextResponse.json({ success: true, deleted: result.count });
     }
 
     if (olderThanDays) {
-      const days = parseInt(olderThanDays, 10);
-      if (isNaN(days) || days < 1) {
+      const days = Number(olderThanDays);
+      if (!/^\d+$/.test(olderThanDays) || days < 1 || days > 100_000_000) {
         return NextResponse.json({ error: "Invalid days parameter" }, { status: 400 });
       }
       const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
@@ -70,16 +108,16 @@ export async function DELETE(request: Request) {
         where: { createdAt: { lt: cutoff } },
       });
       try {
-        await db.$executeRawUnsafe("VACUUM;");
+        await db.$executeRaw`VACUUM`;
       } catch (e) {
-        console.warn("VACUUM warning:", e);
+        reportDatabaseError("VACUUM warning:", e);
       }
       return NextResponse.json({ success: true, deleted: result.count });
     }
 
     return NextResponse.json({ error: "Missing delete criteria" }, { status: 400 });
   } catch (error) {
-    console.error("Record delete error:", error);
+    reportDatabaseError("Record delete error:", error);
     return NextResponse.json(
       { error: "Failed to delete records" },
       { status: 500 }

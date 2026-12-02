@@ -124,3 +124,108 @@ test("handles empty and plain strings gracefully", () => {
   const plain = "Just normal harmless log message without sensitive data.";
   assert.equal(obfuscateText(plain).obfuscatedText, plain);
 });
+
+test("covers entire credentials even when a custom term overlaps", () => {
+  const input = '{"password":"prefix ACME suffix", "api_key":"x"} Authorization: Bearer short';
+  const result = obfuscateText(input, { customTerms: [{ term: "ACME" }] });
+
+  assert.equal(result.obfuscatedText, '{"password":"[SECRET_1]", "api_key":"[SECRET_2]"} Authorization: Bearer [SECRET_3]');
+  assert.equal(deobfuscateText(result.obfuscatedText, result.mapping), input);
+
+  const partial = obfuscateText("ACME admin@example.com", { customTerms: [{ term: "ACME admin" }] });
+  assert.equal(partial.obfuscatedText, "[CUSTOM_1]");
+  assert.equal(deobfuscateText(partial.obfuscatedText, partial.mapping), "ACME admin@example.com");
+});
+
+test("restores compressed addresses, case-sensitive values and colliding custom replacements", () => {
+  const input = "[IP_1] 2001:db8::1 ::1 ::ffff:192.0.2.1 password=abc password=Abc (ACME) OTHER";
+  const result = obfuscateText(input, {
+    customTerms: [
+      { term: "(ACME)", replacement: "[SECRET_1]" },
+      { term: "OTHER", replacement: "[SECRET_1]" },
+    ],
+  });
+
+  assert.equal(result.obfuscatedText, "[IP_1] [IP_2] [IP_3] [IP_4] password=[SECRET_2] password=[SECRET_3] [SECRET_1] [CUSTOM_1]");
+  assert.equal(deobfuscateText(result.obfuscatedText, result.mapping), input);
+});
+
+test("restores tokens in one pass and treats special object keys as text", () => {
+  const mapping = JSON.parse('{"[LONG_TOKEN]":"[Y]","[Y]":"actual","__proto__":"literal","":"ignored"}');
+  assert.equal(deobfuscateText("[LONG_TOKEN] [Y] __proto__", mapping), "[Y] actual literal");
+});
+
+test("masks HTTP credentials, structured tokens and quoted usernames without losing delimiters", () => {
+  const input = [
+    "Authorization: Basic dGVzdDp0ZXN0",
+    "Cookie: sid=abc; theme=dark",
+    '{"Set-Cookie":"sid=xyz; Secure","refresh_token":"a-b","username":"Jane Doe"}',
+    "https://service:pass:word@[2001:db8::1]/path",
+  ].join("\n");
+  const result = obfuscateText(input);
+
+  assert.equal(result.obfuscatedText, [
+    "Authorization: [SECRET_1]",
+    "Cookie: [SECRET_2]",
+    '{"Set-Cookie":"[SECRET_3]","refresh_token":"[SECRET_4]","username":"[USER_1]"}',
+    "[SECRET_URL_1]",
+  ].join("\n"));
+  assert.equal(deobfuscateText(result.obfuscatedText, result.mapping), input);
+});
+
+test("redacts a private key with encrypted PEM headers and preserves adjacent output", () => {
+  const input = "-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-256-CBC,0123\n\nZmFrZQ==\n-----END RSA PRIVATE KEY-----\nnext line";
+  const result = obfuscateText(input);
+  assert.equal(result.obfuscatedText, "[PRIVATE_KEY_1]\nnext line");
+  assert.equal(deobfuscateText(result.obfuscatedText, result.mapping), input);
+});
+
+test("masks HAR credential headers regardless of property order", () => {
+  const input = '{"headers":[{"name":"X-API-Key","value":"abc"},{"value":"user=Jane; sid=123","name":"Cookie"},{"name":"Accept","value":"text/plain"}]}';
+  const result = obfuscateText(input);
+  assert.equal(result.obfuscatedText, '{"headers":[{"name":"X-API-Key","value":"[SECRET_1]"},{"value":"[SECRET_2]","name":"Cookie"},{"name":"Accept","value":"text/plain"}]}');
+  assert.equal(deobfuscateText(result.obfuscatedText, result.mapping), input);
+});
+
+test("uses unambiguous tokens when custom replacements combine into another token", () => {
+  const input = "Alpha-Beta Gamma";
+  const result = obfuscateText(input, {
+    customTerms: [
+      { term: "Alpha", replacement: "x" },
+      { term: "Beta", replacement: "y" },
+      { term: "Gamma", replacement: "x-y" },
+    ],
+  });
+  assert.equal(result.obfuscatedText, "[CUSTOM_1]-[CUSTOM_2] [CUSTOM_3]");
+  assert.equal(deobfuscateText(result.obfuscatedText, result.mapping), input);
+});
+
+test("restores large dictionaries with longest literal matches and empty values", () => {
+  const mapping = Object.fromEntries(Array.from({ length: 20_000 }, (_, i) => [`[VALUE_${i}]`, `value ${i}`]));
+  Object.assign(mapping, { "[VALUE_20]suffix": "", "☀️": "sun", "☀": "short" });
+  assert.equal(deobfuscateText("[VALUE_20]suffix[VALUE_19999] ☀️", mapping), "value 19999 sun");
+});
+
+test("enforces a restoration budget before expanding repeated tokens", () => {
+  const mapping = { "[X]": "123456789" };
+  assert.equal(deobfuscateText("a[X]b", mapping, 11), "a123456789b");
+  assert.throws(() => deobfuscateText("[X][X]", mapping, 10), RangeError);
+  assert.throws(() => deobfuscateText("[X]tail", mapping, 10), RangeError);
+});
+
+test("masks small JWT payloads, current UUID versions and private keys truncated at EOF", () => {
+  const token = "eyJhbGciOiJIUzI1NiJ9.e30.test-_";
+  const uuid = "019301c3-14ca-7ce1-81b0-a634707a45aa";
+  const key = "-----BEGIN OPENSSH PRIVATE KEY-----\nZmFrZQ==";
+  const input = token + "\n" + uuid + "\n" + key;
+  const result = obfuscateText(input);
+  assert.equal(result.obfuscatedText, "[SECRET_1]\n[UUID_1]\n[PRIVATE_KEY_1]");
+  assert.equal(deobfuscateText(result.obfuscatedText, result.mapping), input);
+});
+
+test("masks complete encrypted tokens and IPv6 endpoints including zone and port", () => {
+  const input = "eyJhbGciOiJkaXIifQ..iv.ciphertext.tag-_ connected to [fe80::1%en0]:8080 and [::1]:443";
+  const result = obfuscateText(input);
+  assert.equal(result.obfuscatedText, "[SECRET_1] connected to [IP_1] and [IP_2]");
+  assert.equal(deobfuscateText(result.obfuscatedText, result.mapping), input);
+});

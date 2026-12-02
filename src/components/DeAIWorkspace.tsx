@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   Sparkles,
   Copy,
@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { cleanAiResponse } from "@/lib/deai";
 import { htmlToMarkdown } from "@/lib/htmlToMarkdown";
-import { deobfuscateText } from "@/lib/obfuscator";
+import { deobfuscateText, isTokenMapping } from "@/lib/obfuscator";
 import { useResizable } from "@/lib/useResizable";
 import { usePersistedState } from "@/lib/usePersistedState";
 import { marked } from "marked";
@@ -52,7 +52,6 @@ interface RecordOption {
   id: string;
   title: string | null;
   createdAt: string;
-  mapping: string;
 }
 
 export function DeAIWorkspace() {
@@ -80,6 +79,8 @@ export function DeAIWorkspace() {
   // Sessions for token de-obfuscation
   const [recentRecords, setRecentRecords] = useState<RecordOption[]>([]);
   const [selectedRecordId, setSelectedRecordId] = useState<string>("");
+  const [dictionary, setDictionary] = useState<{ id: string; mapping: Record<string, string> } | null>(null);
+  const [dictionaryError, setDictionaryError] = useState(false);
 
   // Drag and drop state
   const [isDraggingFile, setIsDraggingFile] = useState(false);
@@ -105,7 +106,7 @@ export function DeAIWorkspace() {
   });
 
   useEffect(() => {
-    fetch("/api/records?limit=20")
+    fetch("/api/records?view=summary&limit=20")
       .then((res) => res.json())
       .then((data) => {
         if (data.records && data.records.length > 0) {
@@ -116,7 +117,26 @@ export function DeAIWorkspace() {
       .catch(console.error);
   }, []);
 
-  const handleClean = () => {
+  useEffect(() => {
+    setDictionary(null);
+    setDictionaryError(false);
+    if (!deobfuscateTokens || !selectedRecordId) return;
+    const controller = new AbortController();
+    fetch(`/api/records?view=mapping&id=${encodeURIComponent(selectedRecordId)}`, { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Could not load dictionary");
+        const { record } = await response.json();
+        const mapping: unknown = JSON.parse(record.mapping);
+        if (!isTokenMapping(mapping)) throw new Error("Invalid dictionary");
+        if (!controller.signal.aborted) setDictionary({ id: selectedRecordId, mapping });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setDictionaryError(true);
+      });
+    return () => controller.abort();
+  }, [deobfuscateTokens, selectedRecordId]);
+
+  const handleClean = useCallback(() => {
     if (!inputText.trim()) {
       setOutputText("");
       return;
@@ -129,24 +149,17 @@ export function DeAIWorkspace() {
       stripAiTypography,
     });
 
-    if (deobfuscateTokens && selectedRecordId) {
-      const found = recentRecords.find((r) => r.id === selectedRecordId);
-      if (found?.mapping) {
-        try {
-          const mapping = JSON.parse(found.mapping);
-          cleaned = deobfuscateText(cleaned, mapping);
-        } catch (e) {
-          console.error("Failed to parse mapping", e);
-        }
-      }
+    if (deobfuscateTokens && dictionary?.id === selectedRecordId) {
+      cleaned = deobfuscateText(cleaned, dictionary.mapping);
     }
 
     setOutputText(cleaned);
-  };
+  }, [inputText, stripMarkdown, stripAiChatter, humanizeTone, stripAiTypography,
+    deobfuscateTokens, selectedRecordId, dictionary]);
 
   useEffect(() => {
     handleClean();
-  }, [inputText, stripMarkdown, stripAiChatter, humanizeTone, stripAiTypography, deobfuscateTokens, selectedRecordId]);
+  }, [handleClean]);
 
   const copyForEmail = async () => {
     if (!outputText) return;
@@ -171,7 +184,7 @@ export function DeAIWorkspace() {
   };
 
   // Intercept paste event to extract rich HTML from Gemini/ChatGPT and convert to clean Markdown
-  const handlePasteEvent = (e: React.ClipboardEvent) => {
+  const handlePasteEvent = (e: React.ClipboardEvent<HTMLDivElement>) => {
     const html = e.clipboardData.getData("text/html");
     const plain = e.clipboardData.getData("text/plain");
 
@@ -181,17 +194,22 @@ export function DeAIWorkspace() {
         html
       );
 
-    if (hasRichStructure) {
-      const converted = htmlToMarkdown(html);
-      if (converted && converted.trim().length > 0) {
-        e.preventDefault();
-        setInputText(converted);
-        return;
-      }
-    }
-    if (plain) {
+    const converted = hasRichStructure ? htmlToMarkdown(html) : "";
+    const target = e.target;
+
+    if (target instanceof HTMLTextAreaElement) {
+      const toInsert = converted || plain;
+      if (!toInsert) return;
       e.preventDefault();
-      setInputText(plain);
+      const { selectionStart, selectionEnd } = target;
+      const caret = selectionStart + toInsert.length;
+      setInputText(target.value.slice(0, selectionStart) + toInsert + target.value.slice(selectionEnd));
+      requestAnimationFrame(() => target.setSelectionRange(caret, caret));
+    } else {
+      const pasted = converted || plain;
+      if (!pasted) return;
+      e.preventDefault();
+      setInputText(pasted);
     }
   };
 
@@ -353,6 +371,10 @@ export function DeAIWorkspace() {
             </div>
           )}
         </div>
+
+        {deobfuscateTokens && dictionaryError && (
+          <p role="alert" className="text-sm text-red-400">Could not load the selected dictionary.</p>
+        )}
 
         {/* Right Side Options & Layout Switcher */}
         <div className="flex items-center gap-2">
