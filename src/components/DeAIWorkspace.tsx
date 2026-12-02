@@ -25,6 +25,7 @@ import { deobfuscateText, isTokenMapping } from "@/lib/obfuscator";
 import { useResizable } from "@/lib/useResizable";
 import { usePersistedState } from "@/lib/usePersistedState";
 import { marked } from "marked";
+import DOMPurify from "dompurify";
 
 // Configure marked with standard GFM tables, breaks, and autolinks
 marked.setOptions({
@@ -741,11 +742,15 @@ export function DeAIWorkspace() {
 function renderMarkdownPreview(md: string) {
   if (!md) return null;
   try {
+    // marked keeps raw HTML (<img onerror=...>, <script>, javascript: links): pasted text must not run as
+    // script inside Pimento, where the history holds the original values. DOMPurify needs the browser's DOM;
+    // during server rendering nothing is shown (the text comes from the browser anyway).
     const rawHtml = marked.parse(md) as string;
+    const safeHtml = typeof window === "undefined" ? "" : DOMPurify.sanitize(rawHtml);
     return (
       <div
         className="markdown-preview select-text"
-        dangerouslySetInnerHTML={{ __html: rawHtml }}
+        dangerouslySetInnerHTML={{ __html: safeHtml }}
       />
     );
   } catch (err) {
