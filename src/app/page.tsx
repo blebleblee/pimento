@@ -4,14 +4,19 @@ import { useState, useEffect } from "react";
 import { Navbar, ActiveTab } from "@/components/Navbar";
 import { ObfuscatorWorkspace } from "@/components/ObfuscatorWorkspace";
 import { DeAIWorkspace } from "@/components/DeAIWorkspace";
+import { DeobfuscatorWorkspace } from "@/components/DeobfuscatorWorkspace";
 import { HistoryWorkspace } from "@/components/HistoryWorkspace";
 import { TermsWorkspace } from "@/components/TermsWorkspace";
-import { DeobfuscatorWorkspace } from "@/components/DeobfuscatorWorkspace";
+import { X, History, BookOpen } from "lucide-react";
 
 export default function HomePage() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("obfuscate");
   const [recordCount, setRecordCount] = useState<number>(0);
   const [deobfuscateMapping, setDeobfuscateMapping] = useState<Record<string, string> | undefined>(undefined);
+
+  // Modals / Drawers for config and history
+  const [showHistoryModal, setShowHistoryModal] = useState(false);
+  const [showTermsModal, setShowTermsModal] = useState(false);
 
   const refreshCount = async () => {
     try {
@@ -29,9 +34,22 @@ export default function HomePage() {
     refreshCount();
   }, []);
 
+  // Listen for Escape key to close modals
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setShowHistoryModal(false);
+        setShowTermsModal(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
+
   const handleDeobfuscateSelect = (mapping: Record<string, string>) => {
     setDeobfuscateMapping(mapping);
     setActiveTab("deobfuscate");
+    setShowHistoryModal(false);
   };
 
   return (
@@ -40,25 +58,124 @@ export default function HomePage() {
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         recordCount={recordCount}
+        onOpenHistory={() => setShowHistoryModal(true)}
+        onOpenTerms={() => setShowTermsModal(true)}
       />
 
+      {/* Main Workspaces (Only primary tools - consistent layout, zero jumping) */}
       <main className="flex-1 pb-16">
-        {activeTab === "obfuscate" && (
+        <div className={activeTab === "obfuscate" ? "block" : "hidden"}>
           <ObfuscatorWorkspace onRecordSaved={refreshCount} />
-        )}
+        </div>
 
-        {activeTab === "deai" && <DeAIWorkspace />}
+        <div className={activeTab === "deai" ? "block" : "hidden"}>
+          <DeAIWorkspace />
+        </div>
 
-        {activeTab === "deobfuscate" && (
+        <div className={activeTab === "deobfuscate" ? "block" : "hidden"}>
           <DeobfuscatorWorkspace initialMapping={deobfuscateMapping} />
-        )}
-
-        {activeTab === "history" && (
-          <HistoryWorkspace onDeobfuscateSelect={handleDeobfuscateSelect} />
-        )}
-
-        {activeTab === "terms" && <TermsWorkspace />}
+        </div>
       </main>
+
+      {/* History Modal Dialog (Spacious Full-Width Experience) */}
+      {showHistoryModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 lg:p-6 animate-fadeIn">
+          {/* Backdrop */}
+          <div
+            onClick={() => setShowHistoryModal(false)}
+            className="fixed inset-0 bg-black/80 backdrop-blur-md transition-opacity"
+          />
+
+          {/* Dialog Container */}
+          <div className="relative w-full max-w-[1720px] h-full max-h-[92vh] bg-[#0c0e14] border border-gray-800 rounded-2xl flex flex-col shadow-2xl shadow-black/80 z-10 overflow-hidden">
+            {/* Header */}
+            <div className="h-16 px-6 border-b border-gray-800 bg-[#11141c] flex items-center justify-between flex-shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
+                  <History className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-sm font-bold text-white">Scrubbed History &amp; Records</h2>
+                    {recordCount > 0 && (
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 font-mono font-semibold">
+                        {recordCount} total
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-gray-400">
+                    Search sessions, review side-by-side comparisons, or reverse de-obfuscate
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <span className="text-xs text-gray-500 font-mono hidden sm:inline">Press Esc to close</span>
+                <button
+                  onClick={() => setShowHistoryModal(false)}
+                  title="Close (Esc)"
+                  className="p-2 text-gray-400 hover:text-white hover:bg-gray-800 rounded-xl transition cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Content Body: Fills modal cleanly */}
+            <div className="flex-1 flex flex-col min-h-0 overflow-hidden p-4 sm:p-5">
+              <HistoryWorkspace
+                onDeobfuscateSelect={handleDeobfuscateSelect}
+                isActive={showHistoryModal}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Custom Terms Modal Dialog */}
+      {showTermsModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 lg:p-6 animate-fadeIn">
+          {/* Backdrop */}
+          <div
+            onClick={() => setShowTermsModal(false)}
+            className="fixed inset-0 bg-black/80 backdrop-blur-md transition-opacity"
+          />
+
+          {/* Dialog Container */}
+          <div className="relative w-full max-w-4xl h-full max-h-[85vh] bg-[#0c0e14] border border-gray-800 rounded-2xl flex flex-col shadow-2xl shadow-black/80 z-10 overflow-hidden">
+            {/* Header */}
+            <div className="h-16 px-6 border-b border-gray-800 bg-[#11141c] flex items-center justify-between flex-shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-teal-500/10 border border-teal-500/20 flex items-center justify-center text-teal-400">
+                  <BookOpen className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold text-white">Custom Terms &amp; Dictionaries</h2>
+                  <p className="text-[11px] text-gray-400">
+                    Configure company names, client codenames, and token replacement overrides
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <span className="text-xs text-gray-500 font-mono hidden sm:inline">Press Esc to close</span>
+                <button
+                  onClick={() => setShowTermsModal(false)}
+                  title="Close (Esc)"
+                  className="p-2 text-gray-400 hover:text-white hover:bg-gray-800 rounded-xl transition cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Content Body */}
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+              <TermsWorkspace isActive={showTermsModal} />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modern Status Footer */}
       <footer className="border-t border-gray-800/80 bg-[#0e1118]/80 py-4 text-center text-xs text-gray-500 font-mono">

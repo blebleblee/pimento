@@ -1,7 +1,24 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { RotateCcw, Copy, Check, ClipboardPaste, Sparkles, FileText, CheckCircle2, WrapText } from "lucide-react";
+import { usePersistedState } from "@/lib/usePersistedState";
+import { useResizable } from "@/lib/useResizable";
+import {
+  RotateCcw,
+  Copy,
+  Check,
+  ClipboardPaste,
+  Sparkles,
+  FileText,
+  CheckCircle2,
+  WrapText,
+  Columns,
+  Rows,
+  Trash2,
+  GripHorizontal,
+  Code2,
+  Database,
+} from "lucide-react";
 
 interface RecordOption {
   id: string;
@@ -19,13 +36,42 @@ export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceP
   const [recentRecords, setRecentRecords] = useState<RecordOption[]>([]);
   const [selectedRecordId, setSelectedRecordId] = useState<string>("");
   const [customMappingJson, setCustomMappingJson] = useState("");
+  const [showCustomMapping, setShowCustomMapping] = useState(false);
   const [restoredText, setRestoredText] = useState("");
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [wrapLines, setWrapLines] = useState(true);
+
+  // Layout & Word wrap state (matching Obfuscator & deAI)
+  const [layoutMode, setLayoutMode] = usePersistedState<"split" | "stacked">(
+    "pimento_pref_layout_deobfuscator",
+    "split"
+  );
+  const [wrapLines, setWrapLines] = usePersistedState<boolean>(
+    "pimento_pref_wrap_deobfuscator",
+    true
+  );
+
+  // Resizable split and height hook
+  const {
+    splitRatio,
+    paneHeight,
+    isResizingSplit,
+    isResizingHeight,
+    onSplitResizeStart,
+    onHeightResizeStart,
+    resetPanes,
+  } = useResizable({
+    initialRatio: 50,
+    minRatio: 25,
+    maxRatio: 75,
+    initialHeight: 660,
+    minHeight: 380,
+    maxHeight: 1200,
+    storageKey: "pimento_shared_workspace_layout",
+  });
 
   useEffect(() => {
-    fetch("/api/records?limit=20")
+    fetch("/api/records?limit=25")
       .then((res) => res.json())
       .then((data) => {
         if (data.records) {
@@ -42,6 +88,7 @@ export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceP
     if (initialMapping && Object.keys(initialMapping).length > 0) {
       setCustomMappingJson(JSON.stringify(initialMapping, null, 2));
       setSelectedRecordId("custom");
+      setShowCustomMapping(true);
     }
   }, [initialMapping]);
 
@@ -92,95 +139,203 @@ export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceP
   };
 
   return (
-    <div className="max-w-[1920px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-      {/* Description */}
-      <div className="bg-[#141822] border border-gray-800/80 rounded-2xl p-5 shadow-lg shadow-black/40">
-        <div className="flex items-start gap-4">
-          <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center flex-shrink-0 text-emerald-400">
-            <RotateCcw className="w-5 h-5" />
+    <div className="max-w-[1920px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-4 space-y-4">
+      {/* Top Controls Bar (Matching Obfuscator & deAI layout height) */}
+      <div className="bg-[#141822] border border-gray-800/80 rounded-2xl p-3 sm:p-4 shadow-lg shadow-black/40 flex flex-wrap items-center justify-between gap-3">
+        {/* Left: Dictionary Selector */}
+        <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-[280px] max-w-xl">
+          <div className="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center flex-shrink-0 text-emerald-400">
+            <Database className="w-4 h-4" />
           </div>
-          <div>
-            <h2 className="text-base font-bold text-gray-200">Reverse De-obfuscator</h2>
-            <p className="text-xs text-gray-400 mt-1 leading-relaxed">
-              When an AI model or Jira teammate replies with solutions referring to synthetic tokens
-              (e.g., <code className="text-emerald-400">[IP_1]</code>, <code className="text-emerald-400">[USER_1]</code>),
-              paste the text here to automatically translate everything back into the real values.
-            </p>
+          <div className="flex-1">
+            <select
+              value={selectedRecordId}
+              onChange={(e) => {
+                setSelectedRecordId(e.target.value);
+                if (e.target.value === "custom") setShowCustomMapping(true);
+              }}
+              className="w-full px-3 py-1.5 bg-[#0b0d13] border border-gray-800 rounded-xl text-xs text-gray-200 focus:outline-none focus:border-emerald-500/60 cursor-pointer font-sans"
+            >
+              {recentRecords.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.title || "Scrub Session"} — {new Date(r.createdAt).toLocaleDateString()}
+                </option>
+              ))}
+              <option value="custom">Manual / Custom JSON Dictionary</option>
+            </select>
           </div>
-        </div>
-      </div>
 
-      {/* Mapping Selection Bar */}
-      <div className="bg-[#141822] border border-gray-800/80 rounded-2xl p-4 shadow-lg shadow-black/40 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-2 text-xs font-semibold text-gray-300">
-          <span>Target Session Dictionary:</span>
-        </div>
-
-        <div className="flex items-center gap-3 flex-1 max-w-xl">
-          <select
-            value={selectedRecordId}
-            onChange={(e) => setSelectedRecordId(e.target.value)}
-            className="w-full px-3 py-1.5 bg-[#0b0d13] border border-gray-800 rounded-xl text-xs text-gray-200 focus:outline-none focus:border-emerald-500/60 cursor-pointer"
+          <button
+            onClick={() => setShowCustomMapping((prev) => !prev)}
+            title="Edit Custom Mapping JSON"
+            className={`px-2.5 py-1.5 rounded-lg border text-xs flex items-center gap-1.5 transition cursor-pointer flex-shrink-0 ${
+              showCustomMapping || selectedRecordId === "custom"
+                ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+                : "bg-gray-800/60 border-gray-700/60 text-gray-400 hover:text-white"
+            }`}
           >
-            {recentRecords.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.title || "Untitled Snippet"} — {new Date(r.createdAt).toLocaleDateString()}
-              </option>
-            ))}
-            <option value="custom">Manual / Custom JSON Dictionary</option>
-          </select>
+            <Code2 className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline text-[11px]">JSON Map</span>
+          </button>
+        </div>
+
+        {/* Center / Action: De-obfuscate button */}
+        <div className="flex items-center gap-2">
+          <button
+            onClick={handleDeobfuscate}
+            disabled={loading || !inputText.trim()}
+            className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-medium text-xs shadow-md transition flex items-center gap-2 disabled:opacity-50 cursor-pointer"
+          >
+            {loading ? (
+              <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+            ) : (
+              <>
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>De-obfuscate to Original</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        {/* Right Side: Layout and Reset */}
+        <div className="flex items-center gap-2">
+          {/* Word Wrap Toggle */}
+          <button
+            onClick={() => setWrapLines((prev) => !prev)}
+            title={wrapLines ? "Disable Word Wrap" : "Enable Word Wrap"}
+            className={`p-1.5 rounded-xl border text-xs flex items-center gap-1 transition cursor-pointer ${
+              wrapLines
+                ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+                : "bg-gray-800/60 border-gray-700/60 text-gray-400 hover:text-white"
+            }`}
+          >
+            <WrapText className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline text-[10px]">Wrap</span>
+          </button>
+
+          {/* Layout switcher: Split vs Stacked */}
+          <div className="flex items-center bg-[#0b0d13] p-1 rounded-xl border border-gray-800/80">
+            <button
+              onClick={() => setLayoutMode("split")}
+              title="Side-by-Side Split View"
+              className={`p-1.5 rounded-lg transition cursor-pointer ${
+                layoutMode === "split"
+                  ? "bg-emerald-600 text-white shadow-sm"
+                  : "text-gray-400 hover:text-white"
+              }`}
+            >
+              <Columns className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => setLayoutMode("stacked")}
+              title="Stacked View (One Above Other)"
+              className={`p-1.5 rounded-lg transition cursor-pointer ${
+                layoutMode === "stacked"
+                  ? "bg-emerald-600 text-white shadow-sm"
+                  : "text-gray-400 hover:text-white"
+              }`}
+            >
+              <Rows className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {/* Reset Panes to Default Dimensions */}
+          <button
+            onClick={resetPanes}
+            title="Reset Panes to Default Dimensions (50/50, 660px)"
+            className="p-1.5 rounded-xl border border-gray-800 text-gray-400 hover:text-white hover:bg-gray-800/60 transition cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+          </button>
         </div>
       </div>
 
-      {selectedRecordId === "custom" && (
-        <div className="bg-[#141822] border border-gray-800/80 rounded-2xl p-4 shadow-lg shadow-black/40">
-          <label className="block text-xs font-medium text-gray-400 mb-2 font-mono">
-            Custom JSON Mapping: {`{ "[TOKEN]": "Original Value" }`}
-          </label>
+      {/* Optional Custom JSON Mapping Panel */}
+      {showCustomMapping && (
+        <div className="bg-[#141822] border border-gray-800/80 rounded-2xl p-4 shadow-lg shadow-black/40 animate-fadeIn">
+          <div className="flex items-center justify-between mb-2">
+            <label className="text-xs font-semibold text-gray-300 font-mono">
+              Custom Dictionary JSON: {`{ "[TOKEN]": "Original Value" }`}
+            </label>
+            <button
+              onClick={() => setShowCustomMapping(false)}
+              className="text-xs text-gray-500 hover:text-gray-300 transition"
+            >
+              Hide Panel
+            </button>
+          </div>
           <textarea
             value={customMappingJson}
             onChange={(e) => setCustomMappingJson(e.target.value)}
-            rows={4}
+            rows={3}
             placeholder='{ "[IP_1]": "192.168.1.100", "[USER_1]": "johndoe" }'
-            className="w-full p-3 bg-[#0b0d13] border border-gray-800 rounded-xl text-xs font-mono text-gray-300 placeholder-gray-600 focus:outline-none focus:border-emerald-500/60"
+            className="w-full p-3 bg-[#0b0d13] border border-gray-800 rounded-xl text-xs font-mono text-gray-300 placeholder-gray-600 focus:outline-none focus:border-emerald-500/60 resize-none"
           />
         </div>
       )}
 
-      {/* Mirrored Dual Panes */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
-        {/* Left: Input Text containing tokens */}
-        <div className="bg-[#141822] border border-gray-800/80 rounded-2xl flex flex-col shadow-xl shadow-black/40 overflow-hidden h-[620px]">
-          <div className="h-14 px-5 py-3 border-b border-gray-800/80 flex items-center justify-between bg-[#11141c] flex-shrink-0">
-            <h3 className="font-semibold text-sm text-gray-200">
-              Obfuscated Input (from AI or Jira)
-            </h3>
+      {/* Mirrored Resizable Dual Panes */}
+      <div
+        style={
+          {
+            "--split-left": `${splitRatio}%`,
+            "--split-right": `${100 - splitRatio}%`,
+          } as React.CSSProperties
+        }
+        className={
+          layoutMode === "stacked"
+            ? "flex flex-col gap-6"
+            : "flex flex-col lg:flex-row items-stretch relative gap-4 lg:gap-0"
+        }
+      >
+        {/* Left Pane: Obfuscated Input containing tokens */}
+        <div
+          style={{ height: `${paneHeight}px` }}
+          className={`bg-[#141822] border border-gray-800/80 rounded-2xl flex flex-col shadow-xl shadow-black/40 overflow-hidden relative ${
+            layoutMode === "split" ? "w-full lg:w-[calc(var(--split-left)-6px)] lg:flex-none" : "w-full"
+          }`}
+        >
+          {/* Header */}
+          <div className="h-14 px-5 border-b border-gray-800/80 flex items-center justify-between bg-[#11141c] flex-shrink-0">
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+              <h3 className="font-semibold text-sm text-gray-200">
+                Obfuscated Input (from AI or Jira)
+              </h3>
+            </div>
+
             <div className="flex items-center gap-2">
               <button
-                onClick={() => setWrapLines(!wrapLines)}
-                className={`p-1.5 rounded-lg border text-xs flex items-center gap-1 transition cursor-pointer ${
-                  wrapLines
-                    ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
-                    : "bg-gray-800/60 border-gray-700/60 text-gray-400 hover:text-white"
-                }`}
-              >
-                <WrapText className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline text-[10px]">Wrap</span>
-              </button>
-
-              <button
                 onClick={async () => {
-                  const clip = await navigator.clipboard.readText();
-                  if (clip) setInputText(clip);
+                  try {
+                    const clip = await navigator.clipboard.readText();
+                    if (clip) setInputText(clip);
+                  } catch {
+                    // ignore
+                  }
                 }}
                 className="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-lg bg-gray-800/60 hover:bg-gray-800 text-gray-300 hover:text-white border border-gray-700/60 transition cursor-pointer"
               >
                 <ClipboardPaste className="w-3.5 h-3.5 text-emerald-400" />
                 <span>Paste</span>
               </button>
+
+              {inputText && (
+                <button
+                  onClick={() => {
+                    setInputText("");
+                    setRestoredText("");
+                  }}
+                  title="Clear input"
+                  className="p-1.5 text-gray-400 hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           </div>
 
+          {/* Body */}
           <div className="p-4 flex-1 flex flex-col min-h-0 bg-[#0e1118]">
             <textarea
               value={inputText}
@@ -192,39 +347,70 @@ export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceP
             />
           </div>
 
-          <div className="h-14 px-5 border-t border-gray-800/80 bg-[#11141c] flex items-center justify-between flex-shrink-0">
-            <span className="text-xs text-gray-400 font-mono">{inputText.length} chars</span>
-            <button
-              onClick={handleDeobfuscate}
-              disabled={loading || !inputText.trim()}
-              className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-medium text-xs shadow-md transition flex items-center gap-2 disabled:opacity-50 cursor-pointer"
-            >
-              {loading ? (
-                <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-              ) : (
-                <>
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>De-obfuscate to Original</span>
-                </>
-              )}
-            </button>
+          {/* Footer */}
+          <div className="h-14 px-5 border-t border-gray-800/80 bg-[#11141c] flex items-center justify-between flex-shrink-0 text-xs text-gray-400 font-mono">
+            <span>{inputText.length.toLocaleString()} chars</span>
+            <span>Awaiting de-obfuscation</span>
           </div>
         </div>
 
-        {/* Right: Restored Text (Exact Mirror) */}
-        <div className="bg-[#141822] border border-gray-800/80 rounded-2xl flex flex-col shadow-xl shadow-black/40 overflow-hidden h-[620px]">
-          <div className="h-14 px-5 py-3 border-b border-gray-800/80 flex items-center justify-between bg-[#11141c] flex-shrink-0">
-            <h3 className="font-semibold text-sm text-gray-200">
-              Restored Result (Real Names &amp; IPs)
-            </h3>
+        {/* Draggable Vertical Divider Handle */}
+        {layoutMode === "split" && (
+          <div
+            onMouseDown={onSplitResizeStart}
+            onTouchStart={onSplitResizeStart}
+            title="Drag horizontally to resize columns"
+            className="hidden lg:flex items-center justify-center w-3 cursor-col-resize group select-none transition-all z-20 hover:w-3"
+          >
+            <div
+              className={`w-1 h-14 rounded-full transition-colors ${
+                isResizingSplit ? "bg-emerald-400 h-24" : "bg-gray-700/80 group-hover:bg-emerald-500"
+              }`}
+            />
+          </div>
+        )}
+
+        {/* Right Pane: Restored Result (Real Names & IPs) */}
+        <div
+          style={{ height: `${paneHeight}px` }}
+          className={`bg-[#141822] border border-gray-800/80 rounded-2xl flex flex-col shadow-xl shadow-black/40 overflow-hidden ${
+            layoutMode === "split" ? "w-full lg:w-[calc(var(--split-right)-6px)] lg:flex-none" : "w-full"
+          }`}
+        >
+          {/* Header */}
+          <div className="h-14 px-5 border-b border-gray-800/80 flex items-center justify-between bg-[#11141c] flex-shrink-0">
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+              <h3 className="font-semibold text-sm text-gray-200">
+                Restored Result (Real Names &amp; IPs)
+              </h3>
+            </div>
+
             {restoredText && (
-              <span className="flex items-center gap-1 text-xs text-emerald-400">
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                Decoded
-              </span>
+              <button
+                onClick={copyRestored}
+                className={`px-3 py-1 rounded-lg text-xs font-medium transition flex items-center gap-1.5 cursor-pointer ${
+                  copied
+                    ? "bg-teal-600 text-white"
+                    : "bg-emerald-600 hover:bg-emerald-500 text-white shadow-md shadow-emerald-950/50"
+                }`}
+              >
+                {copied ? (
+                  <>
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Copied!</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Copy Restored</span>
+                  </>
+                )}
+              </button>
             )}
           </div>
 
+          {/* Body */}
           <div className="p-4 flex-1 flex flex-col min-h-0 bg-[#0e1118]">
             {restoredText ? (
               <pre
@@ -245,33 +431,31 @@ export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceP
             )}
           </div>
 
-          <div className="h-14 px-5 border-t border-gray-800/80 bg-[#11141c] flex items-center justify-between flex-shrink-0">
-            <span className="text-xs text-gray-500 font-mono">
-              {restoredText ? `${restoredText.length} chars` : "Awaiting input"}
-            </span>
-
-            <button
-              onClick={copyRestored}
-              disabled={!restoredText}
-              className={`px-5 py-2 rounded-xl font-medium text-xs transition-all shadow-lg flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                copied
-                  ? "bg-emerald-600 text-white"
-                  : "bg-emerald-600 hover:bg-emerald-500 text-white"
-              }`}
-            >
-              {copied ? (
-                <>
-                  <Check className="w-4 h-4" />
-                  <span>Copied to Clipboard!</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-4 h-4" />
-                  <span>Copy Restored Text</span>
-                </>
-              )}
-            </button>
+          {/* Footer */}
+          <div className="h-14 px-5 border-t border-gray-800/80 bg-[#11141c] flex items-center justify-between flex-shrink-0 text-xs text-gray-400 font-mono">
+            <span>{restoredText ? `${restoredText.length.toLocaleString()} chars` : "Awaiting input"}</span>
+            {restoredText && (
+              <span className="flex items-center gap-1 text-emerald-400">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>Decoded</span>
+              </span>
+            )}
           </div>
+        </div>
+      </div>
+
+      {/* Draggable Vertical Workspace Height Handle */}
+      <div
+        onMouseDown={onHeightResizeStart}
+        onTouchStart={onHeightResizeStart}
+        title="Drag up/down to adjust workspace height"
+        className="w-full flex items-center justify-center py-2 cursor-row-resize group select-none hover:bg-gray-800/20 rounded-xl transition"
+      >
+        <div className="flex items-center gap-2 text-gray-600 group-hover:text-emerald-400 transition-colors text-[11px] font-mono">
+          <GripHorizontal className="w-4 h-4" />
+          <span className="opacity-0 group-hover:opacity-100 transition-opacity">
+            Drag to resize workspace height ({paneHeight}px)
+          </span>
         </div>
       </div>
     </div>

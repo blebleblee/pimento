@@ -21,3 +21,28 @@ test("converts rich HTML from Gemini/ChatGPT into clean Markdown", () => {
   assert.ok(md.includes("* First step: check **logs**"));
   assert.ok(md.includes("```\nsystemctl restart app\n```"));
 });
+
+test("converts rich HTML tables into valid GFM Markdown tables with separators", () => {
+  const html = `
+    <table>
+      <thead>
+        <tr>
+          <th>Issue / Question</th>
+          <th>Finding</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Absence of groups?</strong></td>
+          <td>YES (Expected Behavior)</td>
+        </tr>
+      </tbody>
+    </table>
+  `;
+
+  const md = htmlToMarkdown(html);
+
+  assert.ok(md.includes("| Issue / Question | Finding |"));
+  assert.ok(md.includes("| :--- | :--- |"));
+  assert.ok(md.includes("| **Absence of groups?** | YES (Expected Behavior) |"));
+});

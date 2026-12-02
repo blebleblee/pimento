@@ -42,3 +42,35 @@ You need to run \`kubectl rollout restart\` in order to apply the changes.
   assert.ok(cleaned.includes("to apply the changes"));
   assert.ok(cleaned.includes("- Check if port 8080 is accessible."));
 });
+
+test("strips markdown tables and HTML breaks cleanly", () => {
+  const input = `## Summary Table
+
+| Header A | Header B |
+| :--- | :--- |
+| **Row 1** | Value 1<br>Subvalue |
+| Row 2 | Value 2 |`;
+
+  const cleaned = cleanAiResponse(input);
+  assert.ok(!cleaned.includes(":---"));
+  assert.ok(!cleaned.includes("<br>"));
+  assert.ok(cleaned.includes("Header A | Header B"));
+  assert.ok(cleaned.includes("Row 1 | Value 1 / Subvalue"));
+  assert.ok(cleaned.includes("Row 2 | Value 2"));
+});
+
+test("cleans internal anchors, relative files, and external links properly", () => {
+  const input = `1. [Architecture Overview](#architecture--overview)
+2. [README.md](README.md)
+3. **[Test01: Analysis](Test01.md)**
+4. Visit [Google](https://google.com) or <https://example.org>`;
+
+  const cleaned = cleanAiResponse(input);
+  assert.ok(!cleaned.includes("#architecture--overview"));
+  assert.ok(!cleaned.includes("Test01.md"));
+  assert.ok(!cleaned.includes("<https://"));
+  assert.ok(cleaned.includes("1. Architecture Overview"));
+  assert.ok(cleaned.includes("2. README.md"));
+  assert.ok(cleaned.includes("3. Test01: Analysis"));
+  assert.ok(cleaned.includes("4. Visit Google (https://google.com) or https://example.org"));
+});

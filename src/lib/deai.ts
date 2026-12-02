@@ -116,20 +116,63 @@ export function cleanAiResponse(text: string, options: DeAiOptions = {}): string
     result = result.replace(/__(.+?)__/g, "$1");
     result = result.replace(/(?<!\*)\*(?!\*)([^\n*]+)\*(?!\*)/g, "$1");
 
-    // Convert markdown bullet points (* or +) to clean email dashes
-    result = result.replace(/^[\t ]*[*+]\s+/gm, "- ");
+    // Convert markdown bullet points (* or + or -) to clean email dashes
+    result = result.replace(/^[\t ]*[*+-]\s+/gm, "- ");
 
     // Remove blockquote markers > text -> text
     result = result.replace(/^[\t ]*>\s?/gm, "");
 
-    // Convert links [title](url) -> title (url) or just title if title === url
-    result = result.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, title, url) => {
-      if (title.trim() === url.trim()) return url;
-      return `${title} (${url})`;
+    // Strip HTML anchor elements: <a ...>text</a> -> text, and remove empty anchors
+    result = result.replace(/<a\b[^>]*\/>/gi, "");
+    result = result.replace(/<a\b[^>]*>([\s\S]*?)<\/a>/gi, (_m, inner) => {
+      const trimmed = inner.trim();
+      return trimmed.startsWith("#") ? "" : trimmed;
     });
+
+    // Convert autolinks <https://...> -> https://...
+    result = result.replace(/<(https?:\/\/[^>]+)>/g, "$1");
+
+    // Convert links [title](url)
+    // - Anchors (#...): return title (omit if title is anchor-like or empty)
+    // - Same title and url (e.g. [README.md](README.md)): return url
+    // - External web URLs (http/https): return title (url)
+    // - Relative internal files (e.g. [Doc Title](Test01.md)): return title
+    result = result.replace(/\[([^\]]*)\]\(([^)]*)\)/g, (_m, title, url) => {
+      const cleanTitle = title.trim();
+      const cleanUrl = url.trim();
+      if (!cleanTitle || cleanTitle.startsWith("#")) return "";
+      if (cleanUrl.startsWith("#")) return cleanTitle;
+      if (cleanTitle === cleanUrl) return cleanUrl;
+      if (/^https?:\/\//i.test(cleanUrl)) {
+        return `${cleanTitle} (${cleanUrl})`;
+      }
+      return cleanTitle;
+    });
+
+    // Strip standalone markdown anchor targets like {#anchor-name} or (#anchor-name)
+    result = result.replace(/\{#[^}]+\}/g, "");
+    result = result.replace(/(?<!\])\(#[^)]+\)/g, "");
 
     // Remove markdown horizontal rules
     result = result.replace(/^[-*_]{3,}\s*$/gm, "");
+
+    // Format markdown tables into clean, readable text tables:
+    // 1. Replace <br> inside table rows with a slash separator
+    result = result.replace(/^([\t ]*\|.+)$/gm, (_match, line) => {
+      return line.replace(/<br\s*\/?>/gi, " / ");
+    });
+
+    // 2. Remove separator rows (| :--- | :--- |)
+    result = result.replace(/^[\t ]*\|?[\s:\-|]+\|?[\t ]*$/gm, "");
+
+    // 3. Format each table row cleanly: trim outer pipes, trim each cell, join with " | "
+    result = result.replace(/^[\t ]*\|(.+)\|[\t ]*$/gm, (_m, rowContent) => {
+      const cells = rowContent.split("|").map((c: string) => c.trim());
+      return cells.join(" | ");
+    });
+
+    // Convert remaining HTML breaks to newlines
+    result = result.replace(/<br\s*\/?>/gi, "\n");
 
     // Clean up awkward double colons or colon-dash combos created from headers
     result = result.replace(/::/g, ":");

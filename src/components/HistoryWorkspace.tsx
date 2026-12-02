@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { usePersistedState } from "@/lib/usePersistedState";
 import {
   Search,
   Calendar,
@@ -13,6 +14,10 @@ import {
   HardDrive,
   ChevronDown,
   Layers,
+  Columns,
+  Table,
+  ShieldCheck,
+  Eye,
 } from "lucide-react";
 
 interface RecordItem {
@@ -27,16 +32,21 @@ interface RecordItem {
 
 interface HistoryWorkspaceProps {
   onDeobfuscateSelect?: (mapping: Record<string, string>) => void;
+  isActive?: boolean;
 }
 
-export function HistoryWorkspace({ onDeobfuscateSelect }: HistoryWorkspaceProps) {
+export function HistoryWorkspace({ onDeobfuscateSelect, isActive }: HistoryWorkspaceProps) {
   const [records, setRecords] = useState<RecordItem[]>([]);
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
   const [totalCount, setTotalCount] = useState<number>(0);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [copied, setCopied] = useState(false);
-  const [wrapLines, setWrapLines] = useState(true);
+  const [wrapLines, setWrapLines] = usePersistedState<boolean>("pimento_pref_wrap_history", true);
+  const [detailView, setDetailView] = usePersistedState<"safe" | "compare" | "mapping">(
+    "pimento_pref_history_detail_view",
+    "safe"
+  );
   const [showCleanupMenu, setShowCleanupMenu] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
@@ -47,7 +57,6 @@ export function HistoryWorkspace({ onDeobfuscateSelect }: HistoryWorkspaceProps)
       if (res.ok && data.records) {
         setRecords(data.records);
         setTotalCount(data.totalCount || data.records.length);
-        // Automatically select the first record if none is selected
         if (!selectedRecordId && data.records.length > 0) {
           setSelectedRecordId(data.records[0].id);
         }
@@ -58,6 +67,12 @@ export function HistoryWorkspace({ onDeobfuscateSelect }: HistoryWorkspaceProps)
       setLoading(false);
     }
   }, [searchQuery, selectedRecordId]);
+
+  useEffect(() => {
+    if (isActive) {
+      fetchRecords();
+    }
+  }, [isActive, fetchRecords]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -124,127 +139,101 @@ export function HistoryWorkspace({ onDeobfuscateSelect }: HistoryWorkspaceProps)
   const activeMapping: Record<string, string> = activeRecord?.mapping ? JSON.parse(activeRecord.mapping) : {};
 
   return (
-    <div className="max-w-[1920px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-4">
+    <div className="w-full h-full flex flex-col min-h-0 space-y-3">
       {/* Toast Notification */}
       {statusMessage && (
-        <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-xl text-emerald-300 text-xs flex items-center justify-between shadow-lg animate-fadeIn">
+        <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-xl text-emerald-300 text-xs flex items-center justify-between shadow-lg animate-fadeIn flex-shrink-0">
           <div className="flex items-center gap-2">
             <Check className="w-4 h-4 text-emerald-400" />
             <span>{statusMessage}</span>
           </div>
-          <button onClick={() => setStatusMessage(null)} className="text-gray-400 hover:text-white">✕</button>
+          <button onClick={() => setStatusMessage(null)} className="text-gray-400 hover:text-white cursor-pointer">✕</button>
         </div>
       )}
 
-      {/* Top Bar */}
-      <div className="bg-[#141822] border border-gray-800/80 rounded-2xl px-4 py-3 shadow-lg shadow-black/40 flex flex-wrap items-center justify-between gap-3">
-        <div className="relative w-full sm:w-80">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search sessions by title, token, or text..."
-            className="w-full pl-9 pr-3 py-1.5 bg-[#0b0d13] border border-gray-800 rounded-xl text-xs text-gray-200 placeholder-gray-500 focus:outline-none focus:border-emerald-500/60"
-          />
-        </div>
-
-        <div className="flex items-center gap-3 text-xs text-gray-400 flex-wrap justify-end">
-          <button
-            onClick={() => setWrapLines(!wrapLines)}
-            className={`px-2.5 py-1 rounded-lg border text-xs flex items-center gap-1 transition cursor-pointer ${
-              wrapLines
-                ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
-                : "bg-gray-800/60 border-gray-700/60 text-gray-400 hover:text-white"
-            }`}
-          >
-            <WrapText className="w-3.5 h-3.5" />
-            <span>Wrap: {wrapLines ? "ON" : "OFF"}</span>
-          </button>
-
-          {/* Retention Menu */}
-          <div className="relative">
-            <button
-              onClick={() => setShowCleanupMenu(!showCleanupMenu)}
-              className="px-2.5 py-1 rounded-lg bg-gray-800/60 hover:bg-gray-800 border border-gray-700/60 text-gray-300 hover:text-white text-xs flex items-center gap-1.5 transition cursor-pointer"
-            >
-              <HardDrive className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Retention &amp; Storage</span>
-              <ChevronDown className="w-3 h-3 text-gray-500" />
-            </button>
-
-            {showCleanupMenu && (
-              <div className="absolute right-0 mt-2 w-64 bg-[#141822] border border-gray-700/90 rounded-xl shadow-2xl p-3 z-50 text-xs space-y-2 animate-fadeIn">
-                <div className="font-semibold text-gray-200 pb-1 border-b border-gray-800 flex items-center justify-between">
-                  <span>SQLite Retention</span>
-                  <span className="text-[10px] text-emerald-400 font-mono">{totalCount} total</span>
-                </div>
-                <p className="text-[11px] text-gray-400 leading-normal">
-                  Purge older sessions to reclaim disk space (auto-compacts SQLite).
-                </p>
-                <div className="space-y-1 pt-1">
-                  <button
-                    onClick={() => handlePrune(30)}
-                    className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-gray-800 text-gray-300 hover:text-white flex items-center justify-between cursor-pointer"
-                  >
-                    <span>Prune older than 30 days</span>
-                    <Trash2 className="w-3.5 h-3.5 text-gray-500" />
-                  </button>
-                  <button
-                    onClick={() => handlePrune(7)}
-                    className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-gray-800 text-gray-300 hover:text-white flex items-center justify-between cursor-pointer"
-                  >
-                    <span>Prune older than 7 days</span>
-                    <Trash2 className="w-3.5 h-3.5 text-gray-500" />
-                  </button>
-                  <button
-                    onClick={() => handlePrune(undefined, true)}
-                    className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-rose-500/20 text-rose-300 hover:text-rose-200 flex items-center justify-between cursor-pointer"
-                  >
-                    <span>Delete All History</span>
-                    <Trash2 className="w-3.5 h-3.5 text-rose-400" />
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-
-          <span className="font-mono text-gray-500 text-xs">
-            {records.length} {records.length === 1 ? "session" : "sessions"}
-          </span>
-        </div>
-      </div>
-
-      {/* Master-Detail Split Browser */}
-      {loading ? (
-        <div className="py-24 flex flex-col items-center justify-center text-gray-500">
-          <div className="w-6 h-6 border-2 border-emerald-500/40 border-t-emerald-500 rounded-full animate-spin mb-3" />
-          <span className="text-xs">Loading history sessions...</span>
-        </div>
-      ) : records.length === 0 ? (
-        <div className="p-16 text-center rounded-2xl border border-gray-800/80 bg-[#141822] flex flex-col items-center justify-center">
-          <FileText className="w-12 h-12 text-gray-600 mb-3" />
-          <h3 className="text-sm font-semibold text-gray-300">No scrubbed records found</h3>
-          <p className="text-xs text-gray-500 mt-1 max-w-sm">
-            {searchQuery
-              ? "No records match your search query."
-              : "Whenever you scrub sensitive text in the Obfuscator, your sessions appear here for instant retrieval."}
-          </p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Master List (Left Column, 4 cols) */}
-          <div className="lg:col-span-4 bg-[#141822] border border-gray-800/80 rounded-2xl shadow-xl shadow-black/40 overflow-hidden flex flex-col h-[740px]">
-            <div className="px-4 py-3 bg-[#11141c] border-b border-gray-800/80 flex items-center justify-between text-xs font-semibold text-gray-300 flex-shrink-0">
-              <span className="flex items-center gap-1.5">
-                <Layers className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Recorded Sessions</span>
-              </span>
-              <span className="text-[11px] text-gray-500 font-mono">{records.length} shown</span>
+      {/* Main Master-Detail Flex Layout (fills full height and width) */}
+      <div className="flex-1 flex flex-col md:flex-row items-stretch gap-4 min-h-0 overflow-hidden">
+        {/* Left Column: Master Sessions List (Fixed width, full height) */}
+        <div className="w-full md:w-80 lg:w-96 flex flex-col bg-[#11141c] border border-gray-800 rounded-2xl overflow-hidden flex-shrink-0">
+          {/* Search & Actions Header */}
+          <div className="p-3 border-b border-gray-800/80 bg-[#0e1118] space-y-2 flex-shrink-0">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search by title or token..."
+                className="w-full pl-8 pr-3 py-1.5 bg-[#07080b] border border-gray-800 rounded-xl text-xs text-gray-200 placeholder-gray-500 focus:outline-none focus:border-emerald-500/60 font-sans"
+              />
             </div>
 
-            <div className="flex-1 overflow-y-auto divide-y divide-gray-800/60 p-2 space-y-1">
-              {records.map((rec) => {
+            <div className="flex items-center justify-between text-xs text-gray-400 pt-0.5">
+              <span className="text-[11px] font-mono text-gray-500">
+                {records.length} {records.length === 1 ? "record" : "records"}
+              </span>
+
+              {/* Retention Menu */}
+              <div className="relative">
+                <button
+                  onClick={() => setShowCleanupMenu(!showCleanupMenu)}
+                  className="px-2 py-1 rounded-lg bg-gray-800/60 hover:bg-gray-800 border border-gray-700/60 text-gray-300 hover:text-white text-[11px] flex items-center gap-1 transition cursor-pointer"
+                >
+                  <HardDrive className="w-3 h-3 text-emerald-400" />
+                  <span>Retention</span>
+                  <ChevronDown className="w-3 h-3 text-gray-500" />
+                </button>
+
+                {showCleanupMenu && (
+                  <div className="absolute right-0 mt-2 w-56 bg-[#141822] border border-gray-700 rounded-xl shadow-2xl p-2.5 z-50 text-xs space-y-1.5 animate-fadeIn">
+                    <div className="font-semibold text-gray-200 pb-1 border-b border-gray-800 flex items-center justify-between text-[11px]">
+                      <span>Database Cleanup</span>
+                      <span className="text-[10px] text-emerald-400 font-mono">{totalCount} total</span>
+                    </div>
+                    <button
+                      onClick={() => handlePrune(30)}
+                      className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-gray-800 text-gray-300 hover:text-white flex items-center justify-between text-xs cursor-pointer"
+                    >
+                      <span>Older than 30d</span>
+                      <Trash2 className="w-3 h-3 text-gray-500" />
+                    </button>
+                    <button
+                      onClick={() => handlePrune(7)}
+                      className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-gray-800 text-gray-300 hover:text-white flex items-center justify-between text-xs cursor-pointer"
+                    >
+                      <span>Older than 7d</span>
+                      <Trash2 className="w-3 h-3 text-gray-500" />
+                    </button>
+                    <button
+                      onClick={() => handlePrune(undefined, true)}
+                      className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-rose-500/20 text-rose-300 hover:text-rose-200 flex items-center justify-between text-xs cursor-pointer"
+                    >
+                      <span>Delete All</span>
+                      <Trash2 className="w-3 h-3 text-rose-400" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Session Cards List */}
+          <div className="flex-1 overflow-y-auto p-2 space-y-1 divide-y divide-gray-800/40">
+            {loading ? (
+              <div className="py-12 text-center text-gray-500 text-xs flex flex-col items-center">
+                <div className="w-5 h-5 border-2 border-emerald-500/40 border-t-emerald-500 rounded-full animate-spin mb-2" />
+                <span>Loading sessions...</span>
+              </div>
+            ) : records.length === 0 ? (
+              <div className="py-12 text-center text-gray-500 text-xs p-4">
+                <FileText className="w-8 h-8 text-gray-600 mx-auto mb-2" />
+                <p className="font-semibold text-gray-400">No records found</p>
+                <p className="text-[11px] text-gray-600 mt-1">
+                  {searchQuery ? "Try another search term" : "Scrubbed sessions appear here"}
+                </p>
+              </div>
+            ) : (
+              records.map((rec) => {
                 const isSelected = activeRecord?.id === rec.id;
                 const statsObj: Record<string, number> = rec.stats ? JSON.parse(rec.stats) : {};
                 const dateStr = new Date(rec.createdAt).toLocaleString(undefined, {
@@ -260,7 +249,7 @@ export function HistoryWorkspace({ onDeobfuscateSelect }: HistoryWorkspaceProps)
                     onClick={() => setSelectedRecordId(rec.id)}
                     className={`p-3 rounded-xl transition cursor-pointer text-left group flex items-start justify-between gap-2 ${
                       isSelected
-                        ? "bg-emerald-500/10 border border-emerald-500/30 text-white"
+                        ? "bg-emerald-500/10 border border-emerald-500/30 text-white shadow-sm"
                         : "hover:bg-gray-800/40 border border-transparent text-gray-300"
                     }`}
                   >
@@ -271,12 +260,12 @@ export function HistoryWorkspace({ onDeobfuscateSelect }: HistoryWorkspaceProps)
                             isSelected ? "text-emerald-300" : "text-gray-200"
                           }`}
                         >
-                          {rec.title || "Untitled Snippet"}
+                          {rec.title || "Scrub Session"}
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-2 text-[10px] text-gray-500 font-mono mb-1.5">
-                        <Calendar className="w-3 h-3" />
+                      <div className="flex items-center gap-1.5 text-[10px] text-gray-500 font-mono mb-1.5">
+                        <Calendar className="w-3 h-3 text-gray-600" />
                         <span>{dateStr}</span>
                       </div>
 
@@ -302,141 +291,251 @@ export function HistoryWorkspace({ onDeobfuscateSelect }: HistoryWorkspaceProps)
                     </button>
                   </div>
                 );
-              })}
-            </div>
+              })
+            )}
           </div>
+        </div>
 
-          {/* Detail Pane (Right Column, 8 cols) */}
-          <div className="lg:col-span-8 bg-[#141822] border border-gray-800/80 rounded-2xl shadow-xl shadow-black/40 overflow-hidden flex flex-col h-[740px]">
-            {activeRecord ? (
-              <div className="flex flex-col h-full">
-                {/* Header */}
-                <div className="h-14 px-5 border-b border-gray-800/80 bg-[#11141c] flex items-center justify-between flex-shrink-0">
-                  <div className="min-w-0 flex-1 mr-4">
-                    <h3 className="font-semibold text-sm text-gray-200 truncate">
-                      {activeRecord.title || "Untitled Snippet"}
+        {/* Right Column: Spacious Detail Inspector (Expands to fill remaining width & height) */}
+        <div className="flex-1 bg-[#11141c] border border-gray-800 rounded-2xl overflow-hidden flex flex-col min-w-0 min-h-0">
+          {activeRecord ? (
+            <div className="flex flex-col h-full min-h-0">
+              {/* Detail Header */}
+              <div className="p-3 sm:px-5 border-b border-gray-800/80 bg-[#0e1118] flex flex-wrap items-center justify-between gap-3 flex-shrink-0">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-bold text-sm text-gray-100 truncate">
+                      {activeRecord.title || "Scrub Session"}
                     </h3>
-                    <div className="text-[11px] text-gray-500 font-mono truncate">
-                      Recorded on {new Date(activeRecord.createdAt).toLocaleString()}
-                    </div>
+                    <span className="text-[10px] text-gray-500 font-mono hidden sm:inline">
+                      {new Date(activeRecord.createdAt).toLocaleString()}
+                    </span>
                   </div>
 
-                  <div className="flex items-center gap-2 flex-shrink-0">
-                    <button
-                      onClick={() => copyText(activeRecord.obfuscatedText)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-1.5 cursor-pointer ${
-                        copied
-                          ? "bg-teal-600 text-white"
-                          : "bg-emerald-600 hover:bg-emerald-500 text-white shadow-md shadow-emerald-950/50"
-                      }`}
-                    >
-                      {copied ? (
-                        <>
-                          <Check className="w-3.5 h-3.5" />
-                          <span>Copied!</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3.5 h-3.5" />
-                          <span>Copy Scrubbed</span>
-                        </>
-                      )}
-                    </button>
-
-                    {onDeobfuscateSelect && (
-                      <button
-                        onClick={() => onDeobfuscateSelect(activeMapping)}
-                        title="Use dictionary in De-obfuscator"
-                        className="px-2.5 py-1.5 rounded-lg bg-gray-800/60 hover:bg-gray-800 text-gray-300 hover:text-white text-xs flex items-center gap-1 transition cursor-pointer"
+                  {/* Stats chips */}
+                  <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                    {Object.entries(activeStats).map(([k, v]) => (
+                      <span
+                        key={k}
+                        className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/10 text-emerald-300 border border-emerald-500/20"
                       >
-                        <RotateCcw className="w-3.5 h-3.5 text-emerald-400" />
-                        <span className="hidden sm:inline">De-obfuscate</span>
-                      </button>
+                        {k}: {v}
+                      </span>
+                    ))}
+                    {Object.keys(activeStats).length === 0 && (
+                      <span className="text-[10px] text-gray-500">No entities sanitized</span>
                     )}
-
-                    <button
-                      onClick={(e) => handleDelete(activeRecord.id, e)}
-                      title="Delete this record"
-                      className="p-1.5 rounded-lg text-gray-500 hover:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
                   </div>
                 </div>
 
-                {/* Body: Two Mirrored Inspect Panes */}
-                <div className="flex-1 p-4 grid grid-cols-1 md:grid-cols-2 gap-4 min-h-0 bg-[#0e1118]">
-                  {/* Original */}
-                  <div className="flex flex-col bg-[#141822] border border-gray-800/80 rounded-xl overflow-hidden h-full">
-                    <div className="px-3.5 py-2 bg-[#11141c] border-b border-gray-800/80 flex items-center justify-between text-xs flex-shrink-0">
-                      <span className="font-semibold text-rose-400">Original (Confidential)</span>
-                      <span className="text-[11px] text-gray-500 font-mono">
-                        {activeRecord.originalText.length} chars
-                      </span>
-                    </div>
-                    <pre
-                      className={`p-3 bg-[#07080b] text-gray-300 font-mono text-xs flex-1 overflow-y-auto select-all ${
-                        wrapLines ? "whitespace-pre-wrap break-all break-words" : "whitespace-pre overflow-x-auto"
+                {/* View Switcher & Action Controls */}
+                <div className="flex items-center gap-2 flex-shrink-0">
+                  {/* Detail Mode Switcher */}
+                  <div className="flex items-center bg-[#07080b] p-1 rounded-xl border border-gray-800 text-xs">
+                    <button
+                      onClick={() => setDetailView("safe")}
+                      title="Sanitized safe text"
+                      className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-medium transition cursor-pointer ${
+                        detailView === "safe"
+                          ? "bg-emerald-600 text-white shadow-sm"
+                          : "text-gray-400 hover:text-white"
                       }`}
                     >
-                      {activeRecord.originalText}
-                    </pre>
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">Safe Output</span>
+                    </button>
+                    <button
+                      onClick={() => setDetailView("compare")}
+                      title="Side-by-side original vs sanitized"
+                      className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-medium transition cursor-pointer ${
+                        detailView === "compare"
+                          ? "bg-emerald-600 text-white shadow-sm"
+                          : "text-gray-400 hover:text-white"
+                      }`}
+                    >
+                      <Columns className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">Compare</span>
+                    </button>
+                    <button
+                      onClick={() => setDetailView("mapping")}
+                      title="Token dictionary table"
+                      className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-medium transition cursor-pointer ${
+                        detailView === "mapping"
+                          ? "bg-emerald-600 text-white shadow-sm"
+                          : "text-gray-400 hover:text-white"
+                      }`}
+                    >
+                      <Table className="w-3.5 h-3.5" />
+                      <span>Tokens ({Object.keys(activeMapping).length})</span>
+                    </button>
                   </div>
 
-                  {/* Obfuscated */}
-                  <div className="flex flex-col bg-[#141822] border border-gray-800/80 rounded-xl overflow-hidden h-full">
-                    <div className="px-3.5 py-2 bg-[#11141c] border-b border-gray-800/80 flex items-center justify-between text-xs flex-shrink-0">
-                      <span className="font-semibold text-emerald-400">Obfuscated (Sanitized)</span>
-                      <span className="text-[11px] text-gray-500 font-mono">
-                        {activeRecord.obfuscatedText.length} chars
+                  {/* Word Wrap Toggle */}
+                  <button
+                    onClick={() => setWrapLines((prev) => !prev)}
+                    title={wrapLines ? "Disable Word Wrap" : "Enable Word Wrap"}
+                    className={`p-1.5 rounded-lg border text-xs flex items-center gap-1 transition cursor-pointer ${
+                      wrapLines
+                        ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+                        : "bg-gray-800/60 border-gray-700/60 text-gray-400 hover:text-white"
+                    }`}
+                  >
+                    <WrapText className="w-3.5 h-3.5" />
+                  </button>
+
+                  {/* Copy Button */}
+                  <button
+                    onClick={() => copyText(activeRecord.obfuscatedText)}
+                    className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium shadow-md transition flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {copied ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Copied!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copy</span>
+                      </>
+                    )}
+                  </button>
+
+                  {/* Send to De-obfuscator */}
+                  {onDeobfuscateSelect && (
+                    <button
+                      onClick={() => onDeobfuscateSelect(activeMapping)}
+                      title="Open in De-obfuscator workspace"
+                      className="px-3 py-1.5 rounded-xl bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-200 text-xs font-medium transition flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5 text-teal-400" />
+                      <span className="hidden sm:inline">De-obfuscate</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Detail Content Area */}
+              <div className="flex-1 p-3 sm:p-4 min-h-0 overflow-hidden bg-[#07080b]">
+                {/* 1. Full-Width Safe Output View */}
+                {detailView === "safe" && (
+                  <div className="h-full flex flex-col bg-[#0c0e14] border border-gray-800 rounded-xl overflow-hidden">
+                    <div className="px-4 py-2 border-b border-gray-800 bg-[#121620] flex items-center justify-between text-xs">
+                      <span className="font-semibold text-emerald-400 flex items-center gap-1.5">
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        Sanitized Text (Safe for LLM &amp; Jira)
+                      </span>
+                      <span className="text-[11px] font-mono text-gray-500">
+                        {activeRecord.obfuscatedText.length.toLocaleString()} characters
                       </span>
                     </div>
                     <pre
-                      className={`p-3 bg-[#07080b] text-gray-300 font-mono text-xs flex-1 overflow-y-auto select-all ${
+                      className={`p-4 text-gray-200 font-mono text-xs flex-1 overflow-y-auto select-all leading-relaxed ${
                         wrapLines ? "whitespace-pre-wrap break-all break-words" : "whitespace-pre overflow-x-auto"
                       }`}
                     >
                       {activeRecord.obfuscatedText}
                     </pre>
                   </div>
-                </div>
+                )}
 
-                {/* Stored Mapping Dictionary Drawer */}
-                <div className="h-44 border-t border-gray-800/80 bg-[#11141c] flex flex-col flex-shrink-0">
-                  <div className="px-4 py-2 border-b border-gray-800 text-xs font-semibold text-gray-300 flex items-center justify-between">
-                    <span>Stored Mapping Dictionary ({Object.keys(activeMapping).length} tokens)</span>
-                    <div className="flex items-center gap-1.5">
-                      {Object.entries(activeStats).map(([k, v]) => (
-                        <span key={k} className="px-1.5 py-0.2 rounded text-[10px] font-mono bg-gray-800 text-gray-300">
-                          {k}: {v}
+                {/* 2. Side-by-Side Compare View */}
+                {detailView === "compare" && (
+                  <div className="h-full grid grid-cols-1 md:grid-cols-2 gap-3 min-h-0">
+                    <div className="flex flex-col bg-[#0c0e14] border border-gray-800 rounded-xl overflow-hidden h-full">
+                      <div className="px-3.5 py-2 bg-[#16121a] border-b border-gray-800 flex items-center justify-between text-xs">
+                        <span className="font-semibold text-rose-400">Original (Confidential)</span>
+                        <span className="text-[11px] text-gray-500 font-mono">
+                          {activeRecord.originalText.length.toLocaleString()} chars
                         </span>
-                      ))}
+                      </div>
+                      <pre
+                        className={`p-3.5 text-gray-300 font-mono text-xs flex-1 overflow-y-auto select-all leading-relaxed ${
+                          wrapLines ? "whitespace-pre-wrap break-all break-words" : "whitespace-pre overflow-x-auto"
+                        }`}
+                      >
+                        {activeRecord.originalText}
+                      </pre>
+                    </div>
+
+                    <div className="flex flex-col bg-[#0c0e14] border border-gray-800 rounded-xl overflow-hidden h-full">
+                      <div className="px-3.5 py-2 bg-[#121620] border-b border-gray-800 flex items-center justify-between text-xs">
+                        <span className="font-semibold text-emerald-400">Sanitized (Safe)</span>
+                        <span className="text-[11px] text-gray-500 font-mono">
+                          {activeRecord.obfuscatedText.length.toLocaleString()} chars
+                        </span>
+                      </div>
+                      <pre
+                        className={`p-3.5 text-gray-300 font-mono text-xs flex-1 overflow-y-auto select-all leading-relaxed ${
+                          wrapLines ? "whitespace-pre-wrap break-all break-words" : "whitespace-pre overflow-x-auto"
+                        }`}
+                      >
+                        {activeRecord.obfuscatedText}
+                      </pre>
                     </div>
                   </div>
+                )}
 
-                  <div className="flex-1 overflow-y-auto p-2 bg-[#07080b]">
-                    <table className="w-full text-left text-xs font-mono">
-                      <tbody className="divide-y divide-gray-800/60">
-                        {Object.entries(activeMapping).map(([token, val]) => (
-                          <tr key={token} className="hover:bg-gray-800/30">
-                            <td className="py-1 px-3 w-1/3 text-emerald-400 font-semibold">{token}</td>
-                            <td className="py-1 px-3 w-2/3 text-gray-300 break-all">{val}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                {/* 3. Dedicated Token Dictionary Table View */}
+                {detailView === "mapping" && (
+                  <div className="h-full flex flex-col bg-[#0c0e14] border border-gray-800 rounded-xl overflow-hidden">
+                    <div className="px-4 py-2.5 border-b border-gray-800 bg-[#121620] flex items-center justify-between text-xs">
+                      <span className="font-semibold text-teal-300 flex items-center gap-1.5">
+                        <Table className="w-3.5 h-3.5" />
+                        Session Dictionary Mapping Table
+                      </span>
+                      <span className="text-[11px] font-mono text-emerald-400">
+                        {Object.keys(activeMapping).length} unique tokens mapped
+                      </span>
+                    </div>
+
+                    <div className="flex-1 overflow-y-auto p-4">
+                      {Object.keys(activeMapping).length === 0 ? (
+                        <div className="py-12 text-center text-gray-500 text-xs">
+                          No token replacements in this session.
+                        </div>
+                      ) : (
+                        <table className="w-full border-collapse border-spacing-0 text-left text-xs font-mono">
+                          <thead>
+                            <tr className="bg-[#161a24] border-b border-gray-700 text-gray-200">
+                              <th className="px-4 py-2.5 border-r border-gray-800 font-semibold w-1/3">
+                                Obfuscated Synthetic Token
+                              </th>
+                              <th className="px-4 py-2.5 font-semibold w-2/3">
+                                Original Confidential Value
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-gray-800/80">
+                            {Object.entries(activeMapping).map(([token, val], idx) => (
+                              <tr
+                                key={token}
+                                className={idx % 2 === 0 ? "bg-[#0c0e14] hover:bg-gray-800/20" : "bg-[#0e1118] hover:bg-gray-800/20"}
+                              >
+                                <td className="px-4 py-2.5 border-r border-gray-800/60 font-semibold text-emerald-400">
+                                  {token}
+                                </td>
+                                <td className="px-4 py-2.5 text-gray-300 break-all select-all">
+                                  {val}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      )}
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
-            ) : (
-              <div className="h-full flex flex-col items-center justify-center text-gray-500 p-8">
-                <FileText className="w-10 h-10 mb-2 text-gray-600" />
-                <span className="text-xs">Select a session on the left to inspect</span>
-              </div>
-            )}
-          </div>
+            </div>
+          ) : (
+            <div className="h-full flex flex-col items-center justify-center text-gray-500 p-8">
+              <Layers className="w-10 h-10 mb-2 text-gray-600" />
+              <span className="text-xs">Select a session on the left to inspect</span>
+            </div>
+          )}
         </div>
-      )}
+      </div>
     </div>
   );
 }

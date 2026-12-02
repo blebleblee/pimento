@@ -23,6 +23,14 @@ import { cleanAiResponse } from "@/lib/deai";
 import { htmlToMarkdown } from "@/lib/htmlToMarkdown";
 import { deobfuscateText } from "@/lib/obfuscator";
 import { useResizable } from "@/lib/useResizable";
+import { usePersistedState } from "@/lib/usePersistedState";
+import { marked } from "marked";
+
+// Configure marked with standard GFM tables, breaks, and autolinks
+marked.setOptions({
+  gfm: true,
+  breaks: true,
+});
 
 const SAMPLE_AI_OUTPUT = `Certainly! Here is the summary of the production incident:
 
@@ -53,21 +61,21 @@ export function DeAIWorkspace() {
   const [copied, setCopied] = useState(false);
 
   // Layout switcher matching Obfuscator: "split" or "stacked"
-  const [layoutMode, setLayoutMode] = useState<"split" | "stacked">("split");
+  const [layoutMode, setLayoutMode] = usePersistedState<"split" | "stacked">("pimento_pref_layout_deai", "split");
 
   // Word wrap toggles for long lines
-  const [wrapInput, setWrapInput] = useState(true);
-  const [wrapOutput, setWrapOutput] = useState(true);
+  const [wrapInput, setWrapInput] = usePersistedState<boolean>("pimento_pref_wrap_input_deai", true);
+  const [wrapOutput, setWrapOutput] = usePersistedState<boolean>("pimento_pref_wrap_output_deai", true);
 
   // Left pane view defaults to "preview" (rendered MD format)
-  const [leftView, setLeftView] = useState<"preview" | "raw">("preview");
+  const [leftView, setLeftView] = usePersistedState<"preview" | "raw">("pimento_pref_view_deai", "preview");
 
   // Settings
-  const [stripMarkdown, setStripMarkdown] = useState(true);
-  const [stripAiChatter, setStripAiChatter] = useState(true);
-  const [humanizeTone, setHumanizeTone] = useState(true);
-  const [stripAiTypography, setStripAiTypography] = useState(true);
-  const [deobfuscateTokens, setDeobfuscateTokens] = useState(false);
+  const [stripMarkdown, setStripMarkdown] = usePersistedState<boolean>("pimento_pref_strip_markdown", true);
+  const [stripAiChatter, setStripAiChatter] = usePersistedState<boolean>("pimento_pref_strip_chatter", true);
+  const [humanizeTone, setHumanizeTone] = usePersistedState<boolean>("pimento_pref_humanize_tone", true);
+  const [stripAiTypography, setStripAiTypography] = usePersistedState<boolean>("pimento_pref_strip_typography", true);
+  const [deobfuscateTokens, setDeobfuscateTokens] = usePersistedState<boolean>("pimento_pref_deobfuscate_tokens", false);
 
   // Sessions for token de-obfuscation
   const [recentRecords, setRecentRecords] = useState<RecordOption[]>([]);
@@ -93,7 +101,7 @@ export function DeAIWorkspace() {
     initialHeight: 660,
     minHeight: 380,
     maxHeight: 1200,
-    storageKey: "pimento_layout_deai",
+    storageKey: "pimento_shared_workspace_layout",
   });
 
   useEffect(() => {
@@ -165,15 +173,22 @@ export function DeAIWorkspace() {
   // Intercept paste event to extract rich HTML from Gemini/ChatGPT and convert to clean Markdown
   const handlePasteEvent = (e: React.ClipboardEvent) => {
     const html = e.clipboardData.getData("text/html");
-    if (html) {
+    const plain = e.clipboardData.getData("text/plain");
+
+    const hasRichStructure =
+      html &&
+      /<table|<thead|<tr|<th|<td|<p[\s>]|<h[1-6][\s>]|<ul[\s>]|<ol[\s>]|<blockquote[\s>]/i.test(
+        html
+      );
+
+    if (hasRichStructure) {
       const converted = htmlToMarkdown(html);
-      if (converted && converted.length > 5) {
+      if (converted && converted.trim().length > 0) {
         e.preventDefault();
         setInputText(converted);
         return;
       }
     }
-    const plain = e.clipboardData.getData("text/plain");
     if (plain) {
       e.preventDefault();
       setInputText(plain);
@@ -189,10 +204,16 @@ export function DeAIWorkspace() {
             if (item.types.includes("text/html")) {
               const blob = await item.getType("text/html");
               const html = await blob.text();
-              const converted = htmlToMarkdown(html);
-              if (converted && converted.length > 5) {
-                setInputText(converted);
-                return;
+              const hasRich =
+                /<table|<thead|<tr|<th|<td|<p[\s>]|<h[1-6][\s>]|<ul[\s>]|<ol[\s>]|<blockquote[\s>]/i.test(
+                  html
+                );
+              if (hasRich) {
+                const converted = htmlToMarkdown(html);
+                if (converted && converted.trim().length > 0) {
+                  setInputText(converted);
+                  return;
+                }
               }
             }
           }
@@ -445,7 +466,7 @@ export function DeAIWorkspace() {
 
             <div className="flex items-center gap-1.5">
               <button
-                onClick={() => setWrapInput(!wrapInput)}
+                onClick={() => setWrapInput((prev) => !prev)}
                 title={wrapInput ? "Disable Word Wrap" : "Enable Word Wrap"}
                 className={`p-1.5 rounded-lg border text-xs flex items-center gap-1 transition cursor-pointer ${
                   wrapInput
@@ -504,9 +525,7 @@ export function DeAIWorkspace() {
             {leftView === "preview" ? (
               <div
                 tabIndex={0}
-                className={`w-full h-full p-4 bg-[#0b0d13] border border-gray-800/90 rounded-xl text-gray-200 text-xs leading-relaxed overflow-y-auto outline-none focus:border-emerald-500/60 transition ${
-                  wrapInput ? "whitespace-pre-wrap break-all break-words" : "whitespace-pre overflow-x-auto"
-                }`}
+                className="w-full h-full p-4 bg-[#0b0d13] border border-gray-800/90 rounded-xl text-gray-200 text-xs leading-relaxed overflow-y-auto outline-none focus:border-emerald-500/60 transition"
               >
                 {inputText ? (
                   renderMarkdownPreview(inputText)
@@ -576,7 +595,7 @@ export function DeAIWorkspace() {
 
             <div className="flex items-center gap-2">
               <button
-                onClick={() => setWrapOutput(!wrapOutput)}
+                onClick={() => setWrapOutput((prev) => !prev)}
                 title={wrapOutput ? "Disable Word Wrap" : "Enable Word Wrap"}
                 className={`p-1.5 rounded-lg border text-xs flex items-center gap-1 transition cursor-pointer ${
                   wrapOutput
@@ -696,98 +715,23 @@ export function DeAIWorkspace() {
   );
 }
 
-// Lightweight, secure markdown visual preview for AI output
+// Robust, GFM-compliant markdown visual preview for AI output
 function renderMarkdownPreview(md: string) {
-  const lines = md.split("\n");
-  const renderedElements: React.ReactNode[] = [];
-  let inCodeBlock = false;
-  let codeBlockLines: string[] = [];
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-
-    if (line.startsWith("```")) {
-      if (inCodeBlock) {
-        renderedElements.push(
-          <pre
-            key={`code-${i}`}
-            className="my-2 p-3 rounded-lg bg-[#07080b] border border-gray-800 font-mono text-[11px] text-emerald-300 overflow-x-auto"
-          >
-            {codeBlockLines.join("\n")}
-          </pre>
-        );
-        codeBlockLines = [];
-        inCodeBlock = false;
-      } else {
-        inCodeBlock = true;
-      }
-      continue;
-    }
-
-    if (inCodeBlock) {
-      codeBlockLines.push(line);
-      continue;
-    }
-
-    if (line.startsWith("### ")) {
-      renderedElements.push(
-        <h3 key={i} className="text-sm font-bold text-emerald-400 mt-3 mb-1">
-          {line.replace("### ", "")}
-        </h3>
-      );
-    } else if (line.startsWith("## ")) {
-      renderedElements.push(
-        <h2 key={i} className="text-base font-bold text-emerald-300 mt-4 mb-1">
-          {line.replace("## ", "")}
-        </h2>
-      );
-    } else if (line.startsWith("# ")) {
-      renderedElements.push(
-        <h1 key={i} className="text-lg font-extrabold text-white mt-4 mb-2">
-          {line.replace("# ", "")}
-        </h1>
-      );
-    } else if (line.startsWith("* ") || line.startsWith("- ")) {
-      renderedElements.push(
-        <li key={i} className="ml-4 list-disc text-gray-300 my-0.5">
-          {renderFormattedInline(line.slice(2))}
-        </li>
-      );
-    } else if (line.trim() === "") {
-      renderedElements.push(<div key={i} className="h-2" />);
-    } else {
-      renderedElements.push(
-        <p key={i} className="text-gray-300 my-1">
-          {renderFormattedInline(line)}
-        </p>
-      );
-    }
+  if (!md) return null;
+  try {
+    const rawHtml = marked.parse(md) as string;
+    return (
+      <div
+        className="markdown-preview select-text"
+        dangerouslySetInnerHTML={{ __html: rawHtml }}
+      />
+    );
+  } catch (err) {
+    console.error("Markdown rendering error:", err);
+    return (
+      <pre className="text-xs font-mono text-gray-300 whitespace-pre-wrap">
+        {md}
+      </pre>
+    );
   }
-
-  return <div>{renderedElements}</div>;
-}
-
-function renderFormattedInline(text: string) {
-  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
-
-  return parts.map((part, idx) => {
-    if (part.startsWith("**") && part.endsWith("**")) {
-      return (
-        <strong key={idx} className="font-semibold text-white">
-          {part.slice(2, -2)}
-        </strong>
-      );
-    }
-    if (part.startsWith("`") && part.endsWith("`")) {
-      return (
-        <code
-          key={idx}
-          className="px-1 py-0.5 mx-0.5 rounded bg-gray-800 text-teal-300 font-mono text-[11px] border border-gray-700"
-        >
-          {part.slice(1, -1)}
-        </code>
-      );
-    }
-    return <span key={idx}>{part}</span>;
-  });
 }

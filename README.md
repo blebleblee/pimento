@@ -20,21 +20,27 @@
 ### ↩️ 2. Reverse De-obfuscator
 - When an AI model or Jira teammate replies using synthetic tokens (e.g. *"The issue is [USER_1] cannot reach [HOST_1]"*), paste the response here.
 - Select your target session dictionary or supply a custom JSON mapping to translate everything back into the real confidential values.
+- **Unified Layout:** Fully mirrors the Obfuscator and deAI workspaces with synchronized pane dimensions and real-time height controls.
 
 ### 🤖 3. De-AI Fluff & Response Humanizer
+- **GFM Markdown Engine:** Uses standard GitHub-flavored Markdown (`marked`) to accurately render tables, blockquotes, indented code blocks, lists, and links in the formatted view.
 - **Strips Conversational Chatter:** Removes chatty openings (*"Certainly! Here is...", "Based on the logs provided..."*) and closing sign-offs (*"Hope this helps! Let me know if you have questions..."*).
 - **Cleans AI Typography:** Strips zero-width characters and replaces AI-favored em-dashes (`—`), en-dashes (`–`), smart quotes (`“”‘’`), and unicode ellipses (`…`) with standard clean ASCII.
 - **Humanizes Robotic Phrasing:** Automatically swaps overly formal AI jargon (e.g., *"delve into"* → *"look into"*, *"utilize"* → *"use"*, *"in order to"* → *"to"*).
-- **Markdown Stripping:** Strips bold, italics, and headers into clean plain text formatted for direct pasting into emails and support tickets.
-- **Rich HTML Paste Handling:** Preserves formatted tables and code blocks when copying directly from ChatGPT, Gemini, or Claude web interfaces.
+- **Markdown & Anchor Stripping:** Strips bold, italics, headers, and internal anchor IDs into clean plain text formatted for direct pasting into emails and support tickets while preserving clean table column structures (`|`).
+- **Rich HTML-to-GFM Conversion:** Preserves formatted tables with headers and alignment separators when copying directly from browser views (Gitea, GitHub, ChatGPT, Claude, Gemini).
 - **Integrated Token De-obfuscation:** Translate scrubbed tokens back into original values in the same step.
 
 ### 🖥️ 4. Workspace & Layout UX
-- **Interactive Resizable Panes:**
+- **Interactive Synchronized Resizing:**
   - Drag the central divider horizontally to resize the input vs. output columns (25% to 75% width).
   - Drag the bottom grip handle vertically to adjust workspace height from `380px` up to `1200px`.
-  - **Automatic Persistence:** Layout dimensions are saved to `localStorage` per workspace and remembered across page reloads.
+  - **Live Sync Across All Tools:** Resizing in Obfuscator, deAI, or De-obfuscator automatically syncs dimensions across all workspaces in real time.
+  - **Automatic Persistence:** Layout dimensions and user toggles (Incognito mode, scrubber checkboxes, word wrap) are saved to `localStorage` and remembered across browser sessions without hydration flicker.
   - Reset layout anytime with the `RotateCcw` button.
+- **Streamlined Workflow & Dialog Drawers:**
+  - Core tools (**Obfuscator**, **deAI**, **De-obfuscator**) are kept front-and-center with zero tab-switching layout jumps.
+  - **History Records** and **Custom Terms** open as spacious, full-width modal overlays via top-right header action buttons, preserving your active workspace context.
 - **Drag & Drop File Upload:** Drop `.log`, `.txt`, `.json`, `.csv`, or `.har` files directly into the input window.
 - **Download & Export:**
   - Download sanitized text directly as `.txt`.

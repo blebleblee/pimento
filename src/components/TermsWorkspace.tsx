@@ -11,7 +11,11 @@ interface CustomTermItem {
   createdAt: string;
 }
 
-export function TermsWorkspace() {
+interface TermsWorkspaceProps {
+  isActive?: boolean;
+}
+
+export function TermsWorkspace({ isActive }: TermsWorkspaceProps = {}) {
   const [terms, setTerms] = useState<CustomTermItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [term, setTerm] = useState("");
@@ -37,6 +41,12 @@ export function TermsWorkspace() {
   useEffect(() => {
     fetchTerms();
   }, []);
+
+  useEffect(() => {
+    if (isActive) {
+      fetchTerms();
+    }
+  }, [isActive]);
 
   const handleAddTerm = async (e: React.FormEvent) => {
     e.preventDefault();

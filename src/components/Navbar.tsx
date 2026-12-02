@@ -3,15 +3,23 @@
 import { LogOut, History, Shield, BookOpen, RotateCcw, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 
-export type ActiveTab = "obfuscate" | "deai" | "deobfuscate" | "history" | "terms";
+export type ActiveTab = "obfuscate" | "deai" | "deobfuscate";
 
 interface NavbarProps {
   activeTab: ActiveTab;
   setActiveTab: (tab: ActiveTab) => void;
   recordCount?: number;
+  onOpenHistory: () => void;
+  onOpenTerms: () => void;
 }
 
-export function Navbar({ activeTab, setActiveTab, recordCount = 0 }: NavbarProps) {
+export function Navbar({
+  activeTab,
+  setActiveTab,
+  recordCount = 0,
+  onOpenHistory,
+  onOpenTerms,
+}: NavbarProps) {
   const router = useRouter();
 
   const handleLogout = async () => {
@@ -21,8 +29,8 @@ export function Navbar({ activeTab, setActiveTab, recordCount = 0 }: NavbarProps
   };
 
   return (
-    <header className="border-b border-gray-800/80 bg-[#11141c]/95 backdrop-blur-md sticky top-0 z-50">
-      <div className="max-w-[1920px] w-full mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+    <header className="border-b border-gray-800/80 bg-[#11141c]/95 backdrop-blur-md sticky top-0 z-40">
+      <div className="max-w-[1920px] w-full mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
         {/* Brand */}
         <div className="flex items-center gap-3">
           <button
@@ -41,7 +49,7 @@ export function Navbar({ activeTab, setActiveTab, recordCount = 0 }: NavbarProps
           </button>
         </div>
 
-        {/* Tab Navigation */}
+        {/* Primary Workflow Tabs */}
         <nav className="flex items-center gap-1 bg-[#0b0d13] p-1 rounded-xl border border-gray-800/80">
           <button
             onClick={() => setActiveTab("obfuscate")}
@@ -78,39 +86,38 @@ export function Navbar({ activeTab, setActiveTab, recordCount = 0 }: NavbarProps
             <RotateCcw className="w-3.5 h-3.5" />
             <span>De-obfuscator</span>
           </button>
+        </nav>
 
+        {/* Right Config & Utility Actions */}
+        <div className="flex items-center gap-2 sm:gap-3">
+          {/* History Button (Config / Drawer) */}
           <button
-            onClick={() => setActiveTab("history")}
-            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
-              activeTab === "history"
-                ? "bg-emerald-600 text-white shadow-sm shadow-emerald-950/50"
-                : "text-gray-400 hover:text-gray-200 hover:bg-gray-800/40"
-            }`}
+            onClick={onOpenHistory}
+            title="Browse Scrubbed Sessions & Records"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-800 bg-[#0b0d13] text-gray-300 hover:text-white hover:border-gray-700 hover:bg-gray-800/40 text-xs font-medium transition cursor-pointer"
           >
-            <History className="w-3.5 h-3.5" />
-            <span>History</span>
+            <History className="w-3.5 h-3.5 text-emerald-400" />
+            <span className="hidden md:inline">History</span>
             {recordCount > 0 && (
-              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-gray-700/60 text-gray-300">
+              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 font-mono font-semibold">
                 {recordCount}
               </span>
             )}
           </button>
 
+          {/* Custom Terms Button (Config / Drawer) */}
           <button
-            onClick={() => setActiveTab("terms")}
-            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
-              activeTab === "terms"
-                ? "bg-emerald-600 text-white shadow-sm shadow-emerald-950/50"
-                : "text-gray-400 hover:text-gray-200 hover:bg-gray-800/40"
-            }`}
+            onClick={onOpenTerms}
+            title="Configure Custom Dictionary Terms"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-800 bg-[#0b0d13] text-gray-300 hover:text-white hover:border-gray-700 hover:bg-gray-800/40 text-xs font-medium transition cursor-pointer"
           >
-            <BookOpen className="w-3.5 h-3.5" />
-            <span>Custom Terms</span>
+            <BookOpen className="w-3.5 h-3.5 text-teal-400" />
+            <span className="hidden md:inline">Custom Terms</span>
           </button>
-        </nav>
 
-        {/* Right Actions */}
-        <div className="flex items-center gap-3">
+          <div className="w-px h-5 bg-gray-800 hidden sm:block" />
+
+          {/* Logout */}
           <button
             onClick={handleLogout}
             title="Log Out"

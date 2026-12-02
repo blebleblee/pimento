@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback } from "react";
 
-interface UseResizableOptions {
+export interface UseResizableOptions {
   initialRatio?: number;
   minRatio?: number;
   maxRatio?: number;
@@ -12,15 +12,28 @@ interface UseResizableOptions {
   storageKey?: string;
 }
 
-export function useResizable(options: UseResizableOptions = {}) {
+export interface ResizableLayout {
+  splitRatio: number;
+  paneHeight: number;
+  containerRef: React.RefObject<HTMLDivElement | null>;
+  isResizingSplit: boolean;
+  isResizingHeight: boolean;
+  onSplitResizeStart: (e: React.MouseEvent | React.TouchEvent) => void;
+  onHeightResizeStart: (e: React.MouseEvent | React.TouchEvent) => void;
+  resetPanes: () => void;
+}
+
+const DEFAULT_SHARED_STORAGE_KEY = "pimento_shared_workspace_layout";
+
+export function useResizable(options: UseResizableOptions = {}): ResizableLayout {
   const {
     initialRatio = 50,
-    minRatio = 20,
-    maxRatio = 80,
+    minRatio = 25,
+    maxRatio = 75,
     initialHeight = 660,
-    minHeight = 360,
-    maxHeight = 1400,
-    storageKey,
+    minHeight = 380,
+    maxHeight = 1200,
+    storageKey = DEFAULT_SHARED_STORAGE_KEY,
   } = options;
 
   const [splitRatio, setSplitRatio] = useState(initialRatio);
@@ -53,6 +66,28 @@ export function useResizable(options: UseResizableOptions = {}) {
       console.warn("Failed to read layout from localStorage", e);
     }
   }, [storageKey, minRatio, maxRatio, minHeight, maxHeight]);
+
+  // Listen to shared layout synchronization events so all workspaces resize together
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const handleSync = (e: Event) => {
+      const customEvent = e as CustomEvent<{ splitRatio?: number; paneHeight?: number }>;
+      if (customEvent.detail) {
+        if (typeof customEvent.detail.splitRatio === "number") {
+          setSplitRatio(customEvent.detail.splitRatio);
+          latestValuesRef.current.splitRatio = customEvent.detail.splitRatio;
+        }
+        if (typeof customEvent.detail.paneHeight === "number") {
+          setPaneHeight(customEvent.detail.paneHeight);
+          latestValuesRef.current.paneHeight = customEvent.detail.paneHeight;
+        }
+      }
+    };
+
+    window.addEventListener("pimento-layout-sync", handleSync);
+    return () => window.removeEventListener("pimento-layout-sync", handleSync);
+  }, []);
 
   const startDragInfo = useRef<{
     startX: number;
@@ -97,6 +132,15 @@ export function useResizable(options: UseResizableOptions = {}) {
           const clampedRatio = Math.min(Math.max(newRatio, minRatio), maxRatio);
           setSplitRatio(clampedRatio);
           latestValuesRef.current.splitRatio = clampedRatio;
+
+          // Broadcast real-time change to all other workspaces
+          if (typeof window !== "undefined") {
+            window.dispatchEvent(
+              new CustomEvent("pimento-layout-sync", {
+                detail: { splitRatio: clampedRatio },
+              })
+            );
+          }
         }
       }
 
@@ -107,6 +151,15 @@ export function useResizable(options: UseResizableOptions = {}) {
         const clampedHeight = Math.min(Math.max(newHeight, minHeight), maxHeight);
         setPaneHeight(clampedHeight);
         latestValuesRef.current.paneHeight = clampedHeight;
+
+        // Broadcast real-time change to all other workspaces
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(
+            new CustomEvent("pimento-layout-sync", {
+              detail: { paneHeight: clampedHeight },
+            })
+          );
+        }
       }
     };
 
@@ -162,6 +215,14 @@ export function useResizable(options: UseResizableOptions = {}) {
       } catch (e) {
         console.warn("Failed to clear layout from localStorage", e);
       }
+    }
+
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent("pimento-layout-sync", {
+          detail: { splitRatio: initialRatio, paneHeight: initialHeight },
+        })
+      );
     }
   }, [initialRatio, initialHeight, storageKey]);
 

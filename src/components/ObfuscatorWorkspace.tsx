@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { ObfuscationResult, obfuscateText } from "@/lib/obfuscator";
 import { useResizable } from "@/lib/useResizable";
+import { usePersistedState } from "@/lib/usePersistedState";
 
 interface ObfuscatorWorkspaceProps {
   onRecordSaved?: () => void;
@@ -46,28 +47,28 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<ObfuscationResult | null>(null);
   const [copied, setCopied] = useState(false);
-  const [activeView, setActiveView] = useState<"text" | "diff" | "mapping">("text");
+  const [activeView, setActiveView] = usePersistedState<"text" | "diff" | "mapping">("pimento_pref_view_obfuscator", "text");
 
   // Layout switcher: "split" (side-by-side) or "stacked" (one up, one down)
-  const [layoutMode, setLayoutMode] = useState<"split" | "stacked">("split");
+  const [layoutMode, setLayoutMode] = usePersistedState<"split" | "stacked">("pimento_pref_layout_obfuscator", "split");
 
   // Word wrap toggles for long lines
-  const [wrapInput, setWrapInput] = useState(true);
-  const [wrapOutput, setWrapOutput] = useState(true);
+  const [wrapInput, setWrapInput] = usePersistedState<boolean>("pimento_pref_wrap_input_obfuscator", true);
+  const [wrapOutput, setWrapOutput] = usePersistedState<boolean>("pimento_pref_wrap_output_obfuscator", true);
 
   // Scrubber Rule toggles
-  const [maskIps, setMaskIps] = useState(true);
-  const [maskEmails, setMaskEmails] = useState(true);
-  const [maskHostnames, setMaskHostnames] = useState(true);
-  const [maskUsers, setMaskUsers] = useState(true);
-  const [maskSecrets, setMaskSecrets] = useState(true);
-  const [maskDbUrls, setMaskDbUrls] = useState(true);
-  const [maskUuids, setMaskUuids] = useState(true);
-  const [maskMacs, setMaskMacs] = useState(true);
-  const [useCustomTerms, setUseCustomTerms] = useState(true);
+  const [maskIps, setMaskIps] = usePersistedState<boolean>("pimento_pref_mask_ips", true);
+  const [maskEmails, setMaskEmails] = usePersistedState<boolean>("pimento_pref_mask_emails", true);
+  const [maskHostnames, setMaskHostnames] = usePersistedState<boolean>("pimento_pref_mask_hostnames", true);
+  const [maskUsers, setMaskUsers] = usePersistedState<boolean>("pimento_pref_mask_users", true);
+  const [maskSecrets, setMaskSecrets] = usePersistedState<boolean>("pimento_pref_mask_secrets", true);
+  const [maskDbUrls, setMaskDbUrls] = usePersistedState<boolean>("pimento_pref_mask_db_urls", true);
+  const [maskUuids, setMaskUuids] = usePersistedState<boolean>("pimento_pref_mask_uuids", true);
+  const [maskMacs, setMaskMacs] = usePersistedState<boolean>("pimento_pref_mask_macs", true);
+  const [useCustomTerms, setUseCustomTerms] = usePersistedState<boolean>("pimento_pref_custom_terms", true);
 
   // Storage / Privacy options
-  const [saveToHistory, setSaveToHistory] = useState(true);
+  const [saveToHistory, setSaveToHistory] = usePersistedState<boolean>("pimento_pref_save_to_history", true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Drag and drop state
@@ -96,7 +97,7 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
     initialHeight: 660,
     minHeight: 380,
     maxHeight: 1200,
-    storageKey: "pimento_layout_obfuscator",
+    storageKey: "pimento_shared_workspace_layout",
   });
 
   const getScrubConfig = () => ({
@@ -332,7 +333,7 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
         <div className="flex items-center gap-2">
           {/* Incognito / History Toggle */}
           <button
-            onClick={() => setSaveToHistory(!saveToHistory)}
+            onClick={() => setSaveToHistory((prev) => !prev)}
             title={saveToHistory ? "History Saving Active (Click to disable)" : "Incognito Mode (Not saved to DB)"}
             className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition cursor-pointer ${
               saveToHistory
@@ -461,7 +462,7 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
 
             <div className="flex items-center gap-1.5">
               <button
-                onClick={() => setWrapInput(!wrapInput)}
+                onClick={() => setWrapInput((prev) => !prev)}
                 title={wrapInput ? "Disable Word Wrap" : "Enable Word Wrap"}
                 className={`p-1.5 rounded-lg border text-xs flex items-center gap-1 transition cursor-pointer ${
                   wrapInput
@@ -474,7 +475,7 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
               </button>
 
               <button
-                onClick={() => setShowTitleInput(!showTitleInput)}
+                onClick={() => setShowTitleInput((prev) => !prev)}
                 title="Add snippet title/tag"
                 className={`p-1.5 rounded-lg border text-xs flex items-center gap-1 transition cursor-pointer ${
                   showTitleInput || title
@@ -614,7 +615,7 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
 
             <div className="flex items-center gap-2">
               <button
-                onClick={() => setWrapOutput(!wrapOutput)}
+                onClick={() => setWrapOutput((prev) => !prev)}
                 title={wrapOutput ? "Disable Word Wrap" : "Enable Word Wrap"}
                 className={`p-1.5 rounded-lg border text-xs flex items-center gap-1 transition cursor-pointer ${
                   wrapOutput
