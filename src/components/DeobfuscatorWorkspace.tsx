@@ -31,9 +31,17 @@ interface RecordOption {
 
 interface DeobfuscatorWorkspaceProps {
   initialMapping?: Record<string, string>;
+  activeSessionMapping?: Record<string, string> | null;
+  activeSessionRecordId?: string | null;
+  isActive?: boolean;
 }
 
-export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceProps) {
+export function DeobfuscatorWorkspace({
+  initialMapping,
+  activeSessionMapping,
+  activeSessionRecordId,
+  isActive = true,
+}: DeobfuscatorWorkspaceProps) {
   const [inputText, setInputText] = useState("");
   const [recentRecords, setRecentRecords] = useState<RecordOption[]>([]);
   const [selectedRecordId, setSelectedRecordId] = useState<string>("custom");
@@ -83,26 +91,27 @@ export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceP
     storageKey: "pimento_shared_workspace_layout",
   });
 
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch("/api/records?view=summary&limit=25", { signal: controller.signal })
+  const fetchRecent = useCallback((signal?: AbortSignal) => {
+    fetch("/api/records?view=summary&limit=25", { signal })
       .then(async (res) => {
         if (!res.ok) throw new Error("Could not load saved dictionaries");
         const data = await res.json();
-        if (data.records && !controller.signal.aborted) {
+        if (data.records && !signal?.aborted) {
           setRecentRecords(data.records);
-          if (data.records.length > 0 && !initialMapping) {
+          if (data.records.length > 0 && !initialMapping && !activeSessionMapping) {
             setSelectedRecordId(data.records[0].id);
           }
         }
       })
-      .catch(() => {
-        if (!controller.signal.aborted) {
-          setError("Could not load saved dictionaries.");
-        }
-      });
+      .catch(() => {});
+  }, [initialMapping, activeSessionMapping]);
+
+  useEffect(() => {
+    if (!isActive) return;
+    const controller = new AbortController();
+    fetchRecent(controller.signal);
     return () => controller.abort();
-  }, [initialMapping]);
+  }, [isActive, fetchRecent]);
 
   useEffect(() => {
     if (initialMapping && Object.keys(initialMapping).length > 0) {
@@ -112,9 +121,17 @@ export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceP
     }
   }, [initialMapping]);
 
+  // When a new scrub is performed in Obfuscator, auto-select the active session dictionary
+  useEffect(() => {
+    if (activeSessionMapping && Object.keys(activeSessionMapping).length > 0) {
+      setSelectedRecordId("active-session");
+      setCustomMappingJson(JSON.stringify(activeSessionMapping, null, 2));
+    }
+  }, [activeSessionMapping, activeSessionRecordId]);
+
   // Synchronize selected session mapping into customMappingJson so users can inspect/edit it
   useEffect(() => {
-    if (selectedRecordId === "custom") return;
+    if (selectedRecordId === "custom" || selectedRecordId === "active-session") return;
     const found = recentRecords.find((r) => r.id === selectedRecordId);
     if (found?.mapping) {
       try {
@@ -152,7 +169,13 @@ export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceP
     try {
       let mappingToUse: Record<string, string> = {};
 
-      if (selectedRecordId === "custom") {
+      if (selectedRecordId === "active-session") {
+        if (activeSessionMapping && Object.keys(activeSessionMapping).length > 0) {
+          mappingToUse = activeSessionMapping;
+        } else if (customMappingJson.trim()) {
+          mappingToUse = JSON.parse(customMappingJson);
+        }
+      } else if (selectedRecordId === "custom") {
         if (customMappingJson.trim()) {
           const parsed = JSON.parse(customMappingJson);
           if (!isTokenMapping(parsed)) {
@@ -182,7 +205,7 @@ export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceP
     } finally {
       setLoading(false);
     }
-  }, [inputText, selectedRecordId, customMappingJson, recentRecords]);
+  }, [inputText, selectedRecordId, customMappingJson, recentRecords, activeSessionMapping]);
 
   // Hotkey support: Cmd+Enter / Ctrl+Enter to de-obfuscate
   useEffect(() => {
@@ -286,6 +309,11 @@ export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceP
               }}
               className="w-full px-3 py-1.5 bg-[#0b0d13] border border-gray-800 rounded-xl text-xs text-gray-200 focus:outline-none focus:border-emerald-500/60 cursor-pointer font-sans"
             >
+              {activeSessionMapping && Object.keys(activeSessionMapping).length > 0 && (
+                <option value="active-session">
+                  ⚡ Current Scrub Session ({Object.keys(activeSessionMapping).length} tokens)
+                </option>
+              )}
               {recentRecords.map((r) => (
                 <option key={r.id} value={r.id}>
                   {r.title || "Scrub Session"} — {new Date(r.createdAt).toLocaleDateString()}

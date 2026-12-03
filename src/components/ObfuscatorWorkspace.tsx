@@ -31,6 +31,7 @@ import { usePersistedState } from "@/lib/usePersistedState";
 
 interface ObfuscatorWorkspaceProps {
   onRecordSaved?: () => void;
+  onScrubSuccess?: (result: ObfuscationResult, recordId?: string | null) => void;
 }
 
 const SAMPLE_LOG = `2026-12-01T14:32:01.412Z [ERROR] Failed to synchronize node with cluster:
@@ -43,7 +44,7 @@ Contact lead developer at john.doe@acme-corp.com or security admin at sec-ops@ac
 Temporary debug dump saved to /home/johndoe/debug/dump.json.
 Retrying connection to secondary 192.168.1.105:9200 via interface eth0 MAC 00:1A:2B:3C:4D:5E.`;
 
-export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps) {
+export function ObfuscatorWorkspace({ onRecordSaved, onScrubSuccess }: ObfuscatorWorkspaceProps) {
   const [inputText, setInputText] = useState("");
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<ObfuscationResult | null>(null);
@@ -164,6 +165,7 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
           setResult(data.result);
           if (autoCopy) await copyToClipboard(data.result.obfuscatedText);
           if (data.recordId) onRecordSaved?.();
+          onScrubSuccess?.(data.result, data.recordId);
           return;
         }
       }
@@ -184,6 +186,7 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
 
       const localResult = obfuscateText(inputText, { ...config, customTerms });
       setResult(localResult);
+      onScrubSuccess?.(localResult, null);
       if (saveToHistory) {
         setErrorMessage(response
           ? "Scrubbed locally. The server could not confirm a history save."
@@ -199,7 +202,7 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
       }
     }
   }, [inputText, maskIps, maskEmails, maskHostnames, maskUsers, maskSecrets, maskDbUrls,
-    maskUuids, maskMacs, maskFinancial, formatMode, hardRedactSecrets, useCustomTerms, saveToHistory, title, copyToClipboard, onRecordSaved]);
+    maskUuids, maskMacs, maskFinancial, formatMode, hardRedactSecrets, useCustomTerms, saveToHistory, title, copyToClipboard, onRecordSaved, onScrubSuccess]);
 
   const pasteFromClipboard = async () => {
     try {

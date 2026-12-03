@@ -8,15 +8,24 @@ import { DeobfuscatorWorkspace } from "@/components/DeobfuscatorWorkspace";
 import { HistoryWorkspace } from "@/components/HistoryWorkspace";
 import { TermsWorkspace } from "@/components/TermsWorkspace";
 import { X, History, BookOpen } from "lucide-react";
+import type { ObfuscationResult } from "@/lib/obfuscator";
 
 export default function HomePage() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("obfuscate");
   const [recordCount, setRecordCount] = useState<number>(0);
   const [deobfuscateMapping, setDeobfuscateMapping] = useState<Record<string, string> | undefined>(undefined);
+  const [activeSessionMapping, setActiveSessionMapping] = useState<Record<string, string> | null>(null);
+  const [activeSessionRecordId, setActiveSessionRecordId] = useState<string | null>(null);
 
   // Modals / Drawers for config and history
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [showTermsModal, setShowTermsModal] = useState(false);
+
+  const handleScrubSuccess = (result: ObfuscationResult, recordId?: string | null) => {
+    setActiveSessionMapping(result.mapping);
+    setActiveSessionRecordId(recordId || null);
+    refreshCount();
+  };
 
   const refreshCount = async () => {
     try {
@@ -75,7 +84,7 @@ export default function HomePage() {
       {/* Main Workspaces (Only primary tools - consistent layout, zero jumping) */}
       <main className="flex-1 pb-16">
         <div className={activeTab === "obfuscate" ? "block" : "hidden"}>
-          <ObfuscatorWorkspace onRecordSaved={refreshCount} />
+          <ObfuscatorWorkspace onRecordSaved={refreshCount} onScrubSuccess={handleScrubSuccess} />
         </div>
 
         <div className={activeTab === "deai" ? "block" : "hidden"}>
@@ -83,7 +92,12 @@ export default function HomePage() {
         </div>
 
         <div className={activeTab === "deobfuscate" ? "block" : "hidden"}>
-          <DeobfuscatorWorkspace initialMapping={deobfuscateMapping} />
+          <DeobfuscatorWorkspace
+            initialMapping={deobfuscateMapping}
+            activeSessionMapping={activeSessionMapping}
+            activeSessionRecordId={activeSessionRecordId}
+            isActive={activeTab === "deobfuscate"}
+          />
         </div>
       </main>
 
