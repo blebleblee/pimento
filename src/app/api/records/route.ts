@@ -18,7 +18,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ record });
     }
 
-    const q = searchParams.get("q")?.trim() || "";
+    const q = searchParams.get("q")?.trim().slice(0, 100) || "";
     const requestedLimit = searchParams.get("limit") ?? "50";
     if (!/^\d+$/.test(requestedLimit) || Number(requestedLimit) < 1) {
       return NextResponse.json({ error: "Invalid limit" }, { status: 400 });

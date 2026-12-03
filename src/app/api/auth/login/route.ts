@@ -4,8 +4,55 @@ import { checkPassword, createSessionToken, getCookieName, isAuthConfigured, rej
 
 const ATTEMPT_WINDOW_MS = 60_000;
 const MAX_FAILED_ATTEMPTS = 30;
-let failedAttempts = 0;
-let retryAt = 0;
+
+interface RateLimitEntry {
+  count: number;
+  resetAt: number;
+}
+
+const rateLimitMap = new Map<string, RateLimitEntry>();
+
+function getClientIp(request: Request): string {
+  const forwarded = request.headers.get("x-forwarded-for");
+  if (forwarded) {
+    const first = forwarded.split(",")[0]?.trim();
+    if (first) return first;
+  }
+  return request.headers.get("x-real-ip")?.trim() || "127.0.0.1";
+}
+
+function checkRateLimit(ip: string): { limited: boolean; retryAfterSeconds?: number } {
+  const now = Date.now();
+  if (rateLimitMap.size > 1000) {
+    for (const [key, entry] of rateLimitMap.entries()) {
+      if (now >= entry.resetAt) rateLimitMap.delete(key);
+    }
+  }
+
+  const entry = rateLimitMap.get(ip);
+  if (!entry || now >= entry.resetAt) {
+    return { limited: false };
+  }
+
+  if (entry.count >= MAX_FAILED_ATTEMPTS) {
+    return {
+      limited: true,
+      retryAfterSeconds: Math.ceil((entry.resetAt - now) / 1000),
+    };
+  }
+
+  return { limited: false };
+}
+
+function recordFailedAttempt(ip: string) {
+  const now = Date.now();
+  const entry = rateLimitMap.get(ip);
+  if (!entry || now >= entry.resetAt) {
+    rateLimitMap.set(ip, { count: 1, resetAt: now + ATTEMPT_WINDOW_MS });
+  } else {
+    entry.count++;
+  }
+}
 
 export async function POST(request: Request) {
   if (!isAuthConfigured()) {
@@ -26,35 +73,37 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid login request" }, { status: 400 });
   }
 
-  const now = Date.now();
-  if (now >= retryAt) {
-    failedAttempts = 0;
-    retryAt = now + ATTEMPT_WINDOW_MS;
-  }
-  if (failedAttempts >= MAX_FAILED_ATTEMPTS) {
-    return NextResponse.json({ error: "Too many login attempts" }, {
-      status: 429,
-      headers: { "Retry-After": String(Math.ceil((retryAt - now) / 1000)) },
-    });
+  const clientIp = getClientIp(request);
+  const rateLimit = checkRateLimit(clientIp);
+  if (rateLimit.limited) {
+    return NextResponse.json(
+      { error: "Too many login attempts" },
+      {
+        status: 429,
+        headers: { "Retry-After": String(rateLimit.retryAfterSeconds ?? 60) },
+      }
+    );
   }
 
   try {
     if (!password || !checkPassword(password)) {
-      failedAttempts++;
+      recordFailedAttempt(clientIp);
       return NextResponse.json(
         { error: "Invalid password" },
         { status: 401 }
       );
     }
 
+    rateLimitMap.delete(clientIp);
     const { token, maxAge } = await createSessionToken(Boolean(rememberMe));
 
+    const isSecure = process.env.COOKIE_SECURE === "false" ? false : process.env.NODE_ENV === "production";
     const response = NextResponse.json({ success: true });
     response.cookies.set({
       name: getCookieName(),
       value: token,
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: isSecure,
       sameSite: "lax",
       maxAge,
       path: "/",

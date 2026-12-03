@@ -28,7 +28,7 @@ export async function POST(request: NextRequest) {
     }
 
     const flags = ["maskIps", "maskEmails", "maskHostnames", "maskUsers", "maskSecrets",
-      "maskDbUrls", "maskUuids", "maskMacs", "useCustomTerms"] as const;
+      "maskDbUrls", "maskUuids", "maskMacs", "maskFinancial", "useCustomTerms"] as const;
     const mergedConfig: ObfuscationRuleConfig = {};
     for (const flag of flags) {
       const value = config[flag];
@@ -56,11 +56,13 @@ export async function POST(request: NextRequest) {
     let recordId: string | null = null;
 
     if (saveRecord) {
-      // Auto-generate title if not supplied
-      let recordTitle = title;
+      // Auto-generate title if not supplied, and clamp to 120 chars
+      let recordTitle = title?.trim();
       if (!recordTitle) {
         const firstLine = text.trim().split("\n")[0].slice(0, 60);
         recordTitle = firstLine ? firstLine : "Untitled Snippet";
+      } else {
+        recordTitle = recordTitle.slice(0, 120);
       }
 
       const created = await db.obfuscationRecord.create({
