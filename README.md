@@ -81,6 +81,8 @@
 ### 🔒 5. Authentication & Privacy
 - Single password protection via `APP_PASSWORD`.
 - Optional **"Remember me for 30 days"** session token. Changing either the password or signing key invalidates existing sessions.
+- **Per-IP Brute-Force & DoS Protection:** Sliding window rate limiting throttles failed login attempts per client IP without locking out legitimate users.
+- **Defense-in-Depth HTTP Headers:** Out-of-the-box protection including `X-Frame-Options: DENY`, `Strict-Transport-Security` (HSTS), `X-Content-Type-Options: nosniff`, and `Permissions-Policy`.
 - Fully self-hosted: zero external telemetry or API calls.
 
 ---
@@ -139,6 +141,7 @@ Put Pimento behind an HTTPS reverse proxy and restrict direct access to the app 
 |---|---|---|
 | `APP_PASSWORD` | Required | Admin password required to access the web interface. |
 | `AUTH_SECRET` | Required | Random session signing key of at least 32 bytes. |
+| `COOKIE_SECURE` | Auto (`true` in prod) | Set to `false` if deploying in production over plain HTTP without an SSL reverse proxy. |
 | `DATABASE_URL` | `file:/app/data/pimento.db` (Compose). Local setup uses the value in `.env`. | SQLite database connection string. |
 | `PORT` | `3000` | Port exposed by the application server. |
 
