@@ -53,19 +53,30 @@ export function useResizable(options: UseResizableOptions = {}): ResizableLayout
     if (!storageKey || typeof window === "undefined") return;
     try {
       const stored = localStorage.getItem(storageKey);
+      let targetHeight = initialHeight;
+
       if (stored) {
         const parsed = JSON.parse(stored);
         if (typeof parsed.splitRatio === "number" && !isNaN(parsed.splitRatio)) {
           setSplitRatio(Math.min(Math.max(parsed.splitRatio, minRatio), maxRatio));
         }
         if (typeof parsed.paneHeight === "number" && !isNaN(parsed.paneHeight)) {
-          setPaneHeight(Math.min(Math.max(parsed.paneHeight, minHeight), maxHeight));
+          targetHeight = Math.min(Math.max(parsed.paneHeight, minHeight), maxHeight);
         }
       }
+
+      // Clamp height for mobile viewports to prevent massive scrolling in stacked mode
+      if (window.innerWidth < 1024) {
+        // 1024px is the Next.js/Tailwind lg breakpoint where we switch to row/columns
+        // Let's cap the mobile height to something reasonable if it's currently huge
+        targetHeight = Math.min(targetHeight, window.innerHeight * 0.55);
+      }
+
+      setPaneHeight(targetHeight);
     } catch (e) {
       console.warn("Failed to read layout from localStorage", e);
     }
-  }, [storageKey, minRatio, maxRatio, minHeight, maxHeight]);
+  }, [storageKey, minRatio, maxRatio, minHeight, maxHeight, initialHeight]);
 
   // Listen to shared layout synchronization events so all workspaces resize together
   useEffect(() => {

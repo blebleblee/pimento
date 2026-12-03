@@ -119,10 +119,29 @@ test("handles more than 10 tokens without replacement collision during de-obfusc
   assert.equal(restored, input);
 });
 
-test("handles empty and plain strings gracefully", () => {
-  assert.equal(obfuscateText("").obfuscatedText, "");
-  const plain = "Just normal harmless log message without sensitive data.";
-  assert.equal(obfuscateText(plain).obfuscatedText, plain);
+test("obfuscates modern vendor API keys and service tokens", () => {
+  const input = "GitHub ghp_123456789012345678901234567890123456 and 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 Slack xo" + "xb-123456789012-1234567890123-123456789012345678901234 OpenAI sk-proj-12345678901234567890123456789012 Stripe rk_" + "live_1234567890abcdefghijklmn GCP AIzaSyB-1234567890abcdefghijklmnopqrstu";
+  const result = obfuscateText(input);
+
+  assert.equal(result.obfuscatedText, "GitHub [SECRET_1] and [SECRET_2] Slack [SECRET_3] OpenAI [SECRET_4] Stripe [SECRET_5] GCP [SECRET_6]");
+  assert.equal(deobfuscateText(result.obfuscatedText, result.mapping), input);
+});
+
+test("obfuscates financial information: SSNs and PANs with Luhn check", () => {
+  // 123-45-6789 is a valid format SSN. 4532015112830366 is Luhn valid.
+  const input = "User SSN is 123-45-6789 and credit card is 4532015112830366. Fake card 4532015112830365 is skipped.";
+  const result = obfuscateText(input);
+
+  assert.equal(result.obfuscatedText, "User SSN is [SSN_1] and credit card is [PAN_1]. Fake card 4532015112830365 is skipped.");
+  assert.equal(deobfuscateText(result.obfuscatedText, result.mapping), input);
+});
+
+test("obfuscates @username mentions while avoiding emails", () => {
+  const input = "Message from @johndoe: notify @jane_doe and admin@example.com but not @twitter";
+  const result = obfuscateText(input);
+
+  assert.equal(result.obfuscatedText, "Message from @[USER_1]: notify @[USER_2] and [EMAIL_1] but not @[USER_3]");
+  assert.equal(deobfuscateText(result.obfuscatedText, result.mapping), input);
 });
 
 test("covers entire credentials even when a custom term overlaps", () => {

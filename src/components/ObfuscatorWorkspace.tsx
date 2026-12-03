@@ -65,6 +65,7 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
   const [maskDbUrls, setMaskDbUrls] = usePersistedState<boolean>("pimento_pref_mask_db_urls", true);
   const [maskUuids, setMaskUuids] = usePersistedState<boolean>("pimento_pref_mask_uuids", true);
   const [maskMacs, setMaskMacs] = usePersistedState<boolean>("pimento_pref_mask_macs", true);
+  const [maskFinancial, setMaskFinancial] = usePersistedState<boolean>("pimento_pref_mask_financial", true);
   const [useCustomTerms, setUseCustomTerms] = usePersistedState<boolean>("pimento_pref_custom_terms", true);
 
   // Storage / Privacy options
@@ -75,6 +76,9 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
   // Drag and drop state
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Search text for the mapping dictionary
+  const [dictSearch, setDictSearch] = useState("");
 
   // Optional custom title
   const [title, setTitle] = useState("");
@@ -109,7 +113,7 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
       activeRequest.current = null;
     };
   }, [inputText, maskIps, maskEmails, maskHostnames, maskUsers, maskSecrets,
-    maskDbUrls, maskUuids, maskMacs, useCustomTerms]);
+    maskDbUrls, maskUuids, maskMacs, maskFinancial, useCustomTerms]);
 
   const copyToClipboard = useCallback(async (textToCopy?: string) => {
     const text = textToCopy ?? result?.obfuscatedText;
@@ -135,7 +139,7 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
 
     const config = {
       maskIps, maskEmails, maskHostnames, maskUsers, maskSecrets, maskDbUrls,
-      maskUuids, maskMacs, useCustomTerms,
+      maskUuids, maskMacs, maskFinancial, useCustomTerms,
     };
 
     try {
@@ -330,6 +334,7 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
             { id: "dburls", label: "DB URLs", checked: maskDbUrls, setter: setMaskDbUrls, color: "text-rose-400" },
             { id: "uuids", label: "UUIDs", checked: maskUuids, setter: setMaskUuids, color: "text-emerald-300" },
             { id: "macs", label: "MACs", checked: maskMacs, setter: setMaskMacs, color: "text-teal-300" },
+            { id: "financial", label: "Financial", checked: maskFinancial, setter: setMaskFinancial, color: "text-amber-300" },
             { id: "custom", label: "Custom", checked: useCustomTerms, setter: setUseCustomTerms, color: "text-emerald-400" },
           ].map((rule) => (
             <label
@@ -690,28 +695,45 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
                       wrapOutput ? "whitespace-pre-wrap break-all break-words" : "whitespace-pre overflow-x-auto"
                     }`}
                   >
-                    {renderVisualDiff(result)}
+                    <VisualDiff result={result} />
                   </div>
                 )}
 
                 {activeView === "mapping" && (
-                  <div className="w-full h-full overflow-y-auto rounded-xl border border-gray-800 bg-[#0b0d13]">
-                    <table className="w-full text-left text-xs font-mono">
-                      <thead className="bg-[#141822] text-gray-400 border-b border-gray-800 sticky top-0">
-                        <tr>
-                          <th className="p-2.5">Synthetic Token</th>
-                          <th className="p-2.5">Original Sensitive Value</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-gray-800/60">
-                        {Object.entries(result.mapping).map(([token, orig]) => (
-                          <tr key={token} className="hover:bg-gray-800/30">
-                            <td className="p-2.5 text-emerald-400 font-semibold">{token}</td>
-                            <td className="p-2.5 text-gray-300 break-all">{orig}</td>
+                  <div className="w-full h-full flex flex-col bg-[#0b0d13] rounded-xl border border-gray-800">
+                    <div className="p-2 border-b border-gray-800/80 bg-[#141822] rounded-t-xl sticky top-0 flex-shrink-0">
+                      <input
+                        type="text"
+                        placeholder="Search tokens or values..."
+                        value={dictSearch}
+                        onChange={(e) => setDictSearch(e.target.value)}
+                        className="w-full px-3 py-1.5 bg-[#0b0d13] border border-gray-700/80 rounded-lg text-xs text-gray-200 placeholder-gray-500 focus:outline-none focus:border-emerald-500/60 font-mono"
+                      />
+                    </div>
+                    <div className="flex-1 overflow-y-auto">
+                      <table className="w-full text-left text-xs font-mono">
+                        <thead className="bg-[#141822] text-gray-400 border-b border-gray-800 sticky top-0">
+                          <tr>
+                            <th className="p-2.5">Synthetic Token</th>
+                            <th className="p-2.5">Original Sensitive Value</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                        </thead>
+                        <tbody className="divide-y divide-gray-800/60">
+                          {Object.entries(result.mapping)
+                            .filter(([token, orig]) => 
+                              !dictSearch || 
+                              token.toLowerCase().includes(dictSearch.toLowerCase()) || 
+                              orig.toLowerCase().includes(dictSearch.toLowerCase())
+                            )
+                            .map(([token, orig]) => (
+                              <tr key={token} className="hover:bg-gray-800/30">
+                                <td className="p-2.5 text-emerald-400 font-semibold">{token}</td>
+                                <td className="p-2.5 text-gray-300 break-all">{orig}</td>
+                              </tr>
+                            ))}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
                 )}
               </div>
@@ -820,7 +842,9 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
 }
 
 // Helper to render interactive highlighted tokens with safety cap for huge texts
-function renderVisualDiff(result: ObfuscationResult) {
+function VisualDiff({ result }: { result: ObfuscationResult }) {
+  const [copiedToken, setCopiedToken] = useState<string | null>(null);
+
   if (!result || !result.obfuscatedText) return null;
 
   const tokenRegex = /(\[[A-Z0-9_-]+\])/g;
@@ -830,6 +854,13 @@ function renderVisualDiff(result: ObfuscationResult) {
   const MAX_RENDER_PARTS = 1500;
   const isCapped = parts.length > MAX_RENDER_PARTS;
   const displayParts = isCapped ? parts.slice(0, MAX_RENDER_PARTS) : parts;
+
+  const handleCopy = (original: string, token: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    navigator.clipboard.writeText(original).catch(() => {});
+    setCopiedToken(token);
+    setTimeout(() => setCopiedToken(null), 1500);
+  };
 
   return (
     <>
@@ -844,23 +875,28 @@ function renderVisualDiff(result: ObfuscationResult) {
       {displayParts.map((part, index) => {
         const original = result.mapping[part];
         if (original) {
-          let badgeStyle = "bg-emerald-500/20 text-emerald-300 border-emerald-500/40";
-          if (part.startsWith("[IP")) badgeStyle = "bg-teal-500/20 text-teal-300 border-teal-500/40";
-          else if (part.startsWith("[EMAIL")) badgeStyle = "bg-green-500/20 text-green-300 border-green-500/40";
-          else if (part.startsWith("[HOST")) badgeStyle = "bg-cyan-500/20 text-cyan-300 border-cyan-500/40";
-          else if (part.startsWith("[USER")) badgeStyle = "bg-emerald-500/20 text-emerald-300 border-emerald-500/40";
-          else if (part.startsWith("[SECRET") || part.startsWith("[PRIVATE_KEY")) badgeStyle = "bg-amber-500/20 text-amber-300 border-amber-500/40";
-          else if (part.startsWith("[DB_URL") || part.startsWith("[SECRET_URL")) badgeStyle = "bg-rose-500/20 text-rose-300 border-rose-500/40";
-          else if (part.startsWith("[UUID")) badgeStyle = "bg-teal-500/20 text-teal-200 border-teal-500/40";
-          else if (part.startsWith("[MAC")) badgeStyle = "bg-emerald-500/20 text-emerald-200 border-emerald-500/40";
+          let badgeStyle = "bg-emerald-500/20 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/40";
+          if (part.startsWith("[IP")) badgeStyle = "bg-teal-500/20 text-teal-300 border-teal-500/40 hover:bg-teal-500/40";
+          else if (part.startsWith("[EMAIL")) badgeStyle = "bg-green-500/20 text-green-300 border-green-500/40 hover:bg-green-500/40";
+          else if (part.startsWith("[HOST")) badgeStyle = "bg-cyan-500/20 text-cyan-300 border-cyan-500/40 hover:bg-cyan-500/40";
+          else if (part.startsWith("[USER")) badgeStyle = "bg-emerald-500/20 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/40";
+          else if (part.startsWith("[SECRET") || part.startsWith("[PRIVATE_KEY")) badgeStyle = "bg-amber-500/20 text-amber-300 border-amber-500/40 hover:bg-amber-500/40";
+          else if (part.startsWith("[DB_URL") || part.startsWith("[SECRET_URL")) badgeStyle = "bg-rose-500/20 text-rose-300 border-rose-500/40 hover:bg-rose-500/40";
+          else if (part.startsWith("[UUID")) badgeStyle = "bg-teal-500/20 text-teal-200 border-teal-500/40 hover:bg-teal-500/40";
+          else if (part.startsWith("[MAC")) badgeStyle = "bg-emerald-500/20 text-emerald-200 border-emerald-500/40 hover:bg-emerald-500/40";
 
           return (
             <span
               key={index}
-              title={`Original: ${original}`}
-              className={`inline-block px-1.5 py-0.5 mx-0.5 rounded text-[11px] font-bold border transition hover:scale-105 cursor-help ${badgeStyle}`}
+              onClick={(e) => handleCopy(original, part, e)}
+              title={`Original: ${original}\nClick to copy original value`}
+              className={`inline-block px-1.5 py-0.5 mx-0.5 rounded text-[11px] font-bold border transition-all cursor-pointer relative group ${badgeStyle}`}
             >
-              {part}
+              {copiedToken === part ? (
+                <span className="flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> Copied</span>
+              ) : (
+                part
+              )}
             </span>
           );
         }

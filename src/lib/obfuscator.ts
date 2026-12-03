@@ -7,6 +7,7 @@ export interface ObfuscationRuleConfig {
   maskDbUrls?: boolean;
   maskUuids?: boolean;
   maskMacs?: boolean;
+  maskFinancial?: boolean;
   useCustomTerms?: boolean;
   customTerms?: Array<{ term: string; replacement?: string | null }>;
 }
@@ -72,6 +73,7 @@ export function obfuscateText(
     maskDbUrls = true,
     maskUuids = true,
     maskMacs = true,
+    maskFinancial = true,
     useCustomTerms = true,
     customTerms = [],
   } = config;
@@ -207,6 +209,17 @@ export function obfuscateText(
         value: m[0],
       });
     }
+
+    // Modern Vendor API Keys (GitHub, OpenAI, GCP, Slack, Stripe)
+    const vendorKeyRegex = /\b(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{82}|sk-(?:proj-)?[A-Za-z0-9_-]{32,}|xox[baprs]-[0-9]{10,}-[0-9]{10,}-[A-Za-z0-9]{24,}|AIza[0-9A-Za-z_-]{35}|[rs]k_(?:test|live)_[0-9a-zA-Z]{24,})\b/g;
+    while ((m = vendorKeyRegex.exec(text)) !== null) {
+      candidates.push({
+        type: "SECRET",
+        start: m.index,
+        end: m.index + m[0].length,
+        value: m[0],
+      });
+    }
   }
 
   // 4. UUIDs / GUIDs
@@ -237,7 +250,45 @@ export function obfuscateText(
     }
   }
 
-  // 6. IPv4 and IPv6 Addresses
+  // 6. Financial Information (PAN / Credit Cards & SSN)
+  if (maskFinancial) {
+    // US Social Security Numbers
+    const ssnRegex = /\b(?!000|666|9\d{2})\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b/g;
+    let m: RegExpExecArray | null;
+    while ((m = ssnRegex.exec(text)) !== null) {
+      candidates.push({ type: "SSN", start: m.index, end: m.index + m[0].length, value: m[0] });
+    }
+
+    // Payment Card Numbers (PAN) using Luhn check
+    // Look for 13 to 19 digits, possibly separated by space or dash. Use negative lookarounds.
+    const panRegex = /(?<![\d-])((?:\d[ -]*){13,19})(?![\d-])/g;
+    while ((m = panRegex.exec(text)) !== null) {
+      const matchText = m[1];
+      const digits = matchText.replace(/[^0-9]/g, "");
+      if (digits.length >= 13 && digits.length <= 19) {
+        let sum = 0;
+        let isAlternate = false;
+        // Correct Luhn implementation from right to left
+        for (let i = digits.length - 1; i >= 0; i--) {
+          let d = parseInt(digits[i], 10);
+          if (isAlternate) {
+            d *= 2;
+            if (d > 9) d -= 9;
+          }
+          sum += d;
+          isAlternate = !isAlternate;
+        }
+        if (sum % 10 === 0) {
+          const trimmedMatch = matchText.replace(/^[ -]+|[ -]+$/g, "");
+          const start = m.index + m[0].indexOf(trimmedMatch);
+          const end = start + trimmedMatch.length;
+          candidates.push({ type: "PAN", start, end, value: trimmedMatch });
+        }
+      }
+    }
+  }
+
+  // 7. IPv4 and IPv6 Addresses
   if (maskIps) {
     // IPv4 with optional port
     const ipv4Regex = /\b(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)(?::[0-9]{1,5})?\b/g;
@@ -326,6 +377,21 @@ export function obfuscateText(
       if (!value) continue;
       const end = m.index + m[0].length - (m[3] === undefined ? 1 : 0);
       candidates.push({ type: "USER", start: end - value.length, end, value });
+    }
+
+    // Match @username mentions, avoiding email domains
+    const mentionRegex = /(?:^|[\s(,>])@([A-Za-z0-9_-]+)\b/g;
+    while ((m = mentionRegex.exec(text)) !== null) {
+      // m[1] contains just the username, without the '@'
+      if (m[1]) {
+        const start = m.index + m[0].lastIndexOf(m[1]);
+        candidates.push({
+          type: "USER",
+          start,
+          end: start + m[1].length,
+          value: m[1],
+        });
+      }
     }
   }
 
