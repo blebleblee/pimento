@@ -292,7 +292,7 @@ export function HistoryWorkspace({
             ) : records.length === 0 ? (
               <div className="py-12 text-center text-gray-500 text-xs p-4">
                 <FileText className="w-8 h-8 text-gray-600 mx-auto mb-2" />
-                <p className="font-semibold text-gray-400">No records found</p>
+                <p className="font-semibold text-gray-400">No scrubbed records found</p>
                 <p className="text-[11px] text-gray-600 mt-1">
                   {searchQuery ? "Try another search query" : "Scrubbed sessions appear here"}
                 </p>
@@ -349,8 +349,8 @@ export function HistoryWorkspace({
 
                     <button
                       onClick={(e) => handleDelete(rec.id, e)}
-                      title="Delete record"
-                      className="p-1 rounded text-gray-500 hover:text-rose-400 hover:bg-rose-500/10 transition opacity-0 group-hover:opacity-100 flex-shrink-0 cursor-pointer"
+                      title="Delete this record"
+                      className="p-1 rounded text-gray-500 hover:text-rose-400 hover:bg-rose-500/10 transition sm:opacity-0 sm:group-hover:opacity-100 flex-shrink-0 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -477,6 +477,15 @@ export function HistoryWorkspace({
                       <span className="hidden sm:inline">De-obfuscate</span>
                     </button>
                   )}
+
+                  {/* Delete Record Button */}
+                  <button
+                    onClick={(e) => handleDelete(loadedRecord.id, e)}
+                    title="Delete active record"
+                    className="p-1.5 rounded-xl border border-gray-800 text-gray-400 hover:text-rose-400 hover:bg-rose-500/10 hover:border-rose-500/30 transition cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </div>
 

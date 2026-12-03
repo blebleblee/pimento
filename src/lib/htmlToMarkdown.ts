@@ -99,12 +99,12 @@ function walkDomNode(node: Node): string {
     case "strong":
     case "b": {
       const trimmed = childText.trim();
-      return trimmed ? ` **${trimmed}** ` : "";
+      return trimmed ? `**${trimmed}**` : "";
     }
     case "em":
     case "i": {
       const trimmed = childText.trim();
-      return trimmed ? ` *${trimmed}* ` : "";
+      return trimmed ? `*${trimmed}*` : "";
     }
     case "pre":
       return `\n\n\`\`\`\n${childText.replace(/\n$/, "")}\n\`\`\`\n\n`;
@@ -247,7 +247,11 @@ function cleanupMarkdown(md: string): string {
         ? part
         : part
             .split("\n")
-            .map((l) => (l.trim().startsWith("|") ? l.trim() : l.trimEnd()))
+            .map((l) =>
+              l.trim().startsWith("|")
+                ? l.trim()
+                : l.replace(/([^\s])[ \t]{2,}/g, "$1 ").trimEnd()
+            )
             .join("\n")
             .replace(/\n{3,}/g, "\n\n")
     )

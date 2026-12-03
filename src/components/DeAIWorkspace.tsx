@@ -629,29 +629,6 @@ export function DeAIWorkspace() {
                 <WrapText className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline text-[10px]">Wrap</span>
               </button>
-
-              {outputText && (
-                <button
-                  onClick={copyForEmail}
-                  className={`px-3 py-1 rounded-lg text-xs font-medium transition flex items-center gap-1.5 cursor-pointer ${
-                    copied
-                      ? "bg-teal-600 text-white"
-                      : "bg-emerald-600 hover:bg-emerald-500 text-white shadow-md shadow-emerald-950/50"
-                  }`}
-                >
-                  {copied ? (
-                    <>
-                      <Check className="w-3.5 h-3.5" />
-                      <span>Copied!</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>Copy for Email</span>
-                    </>
-                  )}
-                </button>
-              )}
             </div>
           </div>
 

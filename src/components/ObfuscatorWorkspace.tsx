@@ -68,7 +68,7 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
   const [useCustomTerms, setUseCustomTerms] = usePersistedState<boolean>("pimento_pref_custom_terms", true);
 
   // Storage / Privacy options
-  const [saveToHistory, setSaveToHistory] = usePersistedState<boolean>("pimento_pref_save_to_history", true);
+  const [saveToHistory, setSaveToHistory] = usePersistedState<boolean>("pimento_pref_save_to_history", false);
   const activeRequest = useRef<AbortController | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -289,8 +289,33 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
     <div className="max-w-[1920px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5">
       {/* Top Controls Toolbar */}
       <div className="bg-[#141822] border border-gray-800/80 rounded-2xl px-4 py-3 shadow-lg shadow-black/40 flex flex-wrap items-center justify-between gap-3">
-        {/* Rules Buttons */}
+        {/* Left Side: Save to History / Incognito Toggle & Rules Buttons */}
         <div className="flex flex-wrap items-center gap-2">
+          {/* Incognito / History Toggle */}
+          <button
+            onClick={() => setSaveToHistory((prev) => !prev)}
+            title={saveToHistory ? "History Saving Active (Click to disable)" : "Incognito Mode (Not saved to DB)"}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium transition cursor-pointer select-none ${
+              saveToHistory
+                ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300 shadow-sm"
+                : "bg-amber-500/10 border-amber-500/30 text-amber-300 shadow-sm"
+            }`}
+          >
+            {saveToHistory ? (
+              <>
+                <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                <span>Save to History</span>
+              </>
+            ) : (
+              <>
+                <ShieldOff className="w-3.5 h-3.5 text-amber-400" />
+                <span>Incognito (No DB)</span>
+              </>
+            )}
+          </button>
+
+          <div className="w-px h-5 bg-gray-800 hidden sm:block mx-1" />
+
           <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-gray-400 mr-1 flex-shrink-0">
             <SlidersHorizontal className="w-4 h-4 text-emerald-400" />
             <span>Rules:</span>
@@ -326,31 +351,8 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
           ))}
         </div>
 
-        {/* Right Side Options & Layout Switcher */}
+        {/* Right Side Layout Switcher & Reset */}
         <div className="flex items-center gap-2">
-          {/* Incognito / History Toggle */}
-          <button
-            onClick={() => setSaveToHistory((prev) => !prev)}
-            title={saveToHistory ? "History Saving Active (Click to disable)" : "Incognito Mode (Not saved to DB)"}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition cursor-pointer ${
-              saveToHistory
-                ? "bg-gray-800/60 border-gray-700/60 text-gray-400 hover:text-white"
-                : "bg-amber-500/10 border-amber-500/30 text-amber-300 shadow-sm"
-            }`}
-          >
-            {saveToHistory ? (
-              <>
-                <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                <span className="hidden sm:inline">Save to History</span>
-              </>
-            ) : (
-              <>
-                <ShieldOff className="w-3.5 h-3.5 text-amber-400" />
-                <span>Incognito (No DB)</span>
-              </>
-            )}
-          </button>
-
           {/* Reset Pane Sizes */}
           <button
             onClick={resetPanes}

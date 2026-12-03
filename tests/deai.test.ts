@@ -112,3 +112,24 @@ test("keeps ampersands inside code untouched", () => {
   const cleaned = cleanAiResponse(input, { stripMarkdown: false });
   assert.ok(cleaned.includes("make build && make test"));
 });
+
+test("collapses double spaces especially around variables and formatting", () => {
+  const input = "The variable  `my_var`  is set to  `true`.\nAnother  **bold_param**  was updated.";
+  const cleaned = cleanAiResponse(input);
+  assert.equal(cleaned, "The variable my_var is set to true.\nAnother bold_param was updated.");
+});
+
+test("lowercases headings where all words start with capital letter", () => {
+  const input = "### Incident Analysis\n\n**Root Cause:**\nTimeout occurred.\n\n### Mixed Case heading\nDetails here.";
+  const cleaned = cleanAiResponse(input);
+  assert.ok(cleaned.includes("incident analysis:"));
+  assert.ok(cleaned.includes("root cause:"));
+  assert.ok(cleaned.includes("Mixed Case heading:"));
+});
+
+test("replaces ampersand between words even without spaces", () => {
+  const input = "Check metrics&logs and research & development.";
+  const cleaned = cleanAiResponse(input);
+  assert.ok(cleaned.includes("metrics and logs"));
+  assert.ok(cleaned.includes("research and development"));
+});

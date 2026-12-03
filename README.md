@@ -20,34 +20,40 @@
 ### ↩️ 2. Reverse De-obfuscator
 - When an AI model or Jira teammate replies using synthetic tokens (e.g. *"The issue is [USER_1] cannot reach [HOST_1]"*), paste the response here.
 - Select your target session dictionary or supply a custom JSON mapping to translate everything back into the real confidential values.
-- **Unified Layout:** Fully mirrors the Obfuscator and deAI workspaces with synchronized pane dimensions and real-time height controls.
+- **Unified Layout:** Fully mirrors the Obfuscator and deAI workspaces with synchronized pane dimensions, Dictionary selector controls, drag-and-drop file upload, and text export.
 
 ### 🤖 3. De-AI Fluff & Response Humanizer
 - **GFM Markdown Engine:** Uses standard GitHub-flavored Markdown (`marked`) to accurately render tables, blockquotes, indented code blocks, lists, and links in the formatted view.
 - **Strips Conversational Chatter:** Removes chatty openings (*"Certainly! Here is...", "Based on the logs provided..."*) and closing sign-offs (*"Hope this helps! Let me know if you have questions..."*).
 - **Cleans AI Typography:** Strips zero-width characters and replaces AI-favored em-dashes (`—`), en-dashes (`–`), smart quotes (`“”‘’`), and unicode ellipses (`…`) with standard clean ASCII.
 - **Humanizes Robotic Phrasing:** Automatically swaps overly formal AI jargon (e.g., *"delve into"* → *"look into"*, *"utilize"* → *"use"*, *"in order to"* → *"to"*).
+- **Ampersand Normalization:** Converts standalone ampersands and ampersands between words (`cats & dogs`, `metrics&logs`) into `'and'` while leaving acronyms (`R&D`, `AT&T`), query strings (`a=1&b=2`), HTML entities (`&amp;`), and code untouched.
+- **Title-Cased Heading Lowercasing:** Automatically lowercases headings where all words start with a capital letter (e.g., `### Incident Analysis` → `incident analysis:`) across markdown and standalone bold headers.
+- **Double Space & Spacing Normalization:** Collapses accidental double spaces throughout prose, especially around stripped inline code variables and rich text formatting.
 - **Markdown & Anchor Stripping:** Strips bold, italics, headers, and internal anchor IDs into clean plain text formatted for direct pasting into emails and support tickets while preserving clean table column structures (`|`).
 - **Rich HTML-to-GFM Conversion:** Preserves formatted tables with headers and alignment separators when copying directly from browser views (Gitea, GitHub, ChatGPT, Claude, Gemini).
 - **Integrated Token De-obfuscation:** Translate scrubbed tokens back into original values in the same step.
 
 ### 🖥️ 4. Workspace & Layout UX
+- **Rearrangeable Tabs:** Reorder primary workflow tabs (**Obfuscator**, **deAI**, **De-obfuscator**) by dragging and dropping them directly in the top navigation bar; your custom tab arrangement is remembered automatically across sessions.
 - **Interactive Synchronized Resizing:**
   - Drag the central divider horizontally to resize the input vs. output columns (25% to 75% width).
   - Drag the bottom grip handle vertically to adjust workspace height from `380px` up to `1200px`.
   - **Live Sync Across All Tools:** Resizing in Obfuscator, deAI, or De-obfuscator automatically syncs dimensions across all workspaces in real time.
-  - **Automatic Persistence:** Layout dimensions and user toggles (Incognito mode, scrubber checkboxes, word wrap) are saved to `localStorage` and remembered across browser sessions without hydration flicker.
+  - **Automatic Persistence:** Layout dimensions and user toggles (Incognito mode, scrubber checkboxes, word wrap, tab order) are saved to `localStorage` and remembered across browser sessions without hydration flicker.
   - Reset layout anytime with the `RotateCcw` button.
 - **Streamlined Workflow & Dialog Drawers:**
   - Core tools (**Obfuscator**, **deAI**, **De-obfuscator**) are kept front-and-center with zero tab-switching layout jumps.
   - **History Records** and **Custom Terms** open as spacious, full-width modal overlays via top-right header action buttons, preserving your active workspace context.
-- **Drag & Drop File Upload:** Drop `.log`, `.txt`, `.json`, `.csv`, or `.har` files directly into the input window.
+- **Drag & Drop File Upload & Aligned Actions:**
+  - Consistent **Upload** buttons and drag-and-drop file ingestion across all input panes (`.log`, `.txt`, `.json`, `.csv`, `.har`).
+  - Consistent **Download** and **Copy** buttons in output pane footers across all workspaces.
 - **Download & Export:**
-  - Download sanitized text directly as `.txt`.
+  - Download sanitized or restored text directly as `.txt`.
   - Export the token dictionary as `.json` for authorized restoration. The dictionary contains the original sensitive values.
 - **Large Log & Offline Reliability:**
   - Automatic browser-side fallback if server payload limits are exceeded.
-  - **Incognito Mode:** Scrub in the browser by default. Enable History Saving to upload and save a record. Custom terms are fetched separately from the server.
+  - **Incognito Mode:** Scrub in the browser by default. Prominent toggle at the top of the toolbar enables history saving on demand. Custom terms are fetched separately from the server.
   - DOM freeze protection: Diff view caps rendered badges at 1,500 elements for ultra-smooth scrolling on huge files.
 - **Hotkeys & Fast Actions:**
   - Press <kbd>Cmd</kbd>/<kbd>Ctrl</kbd> + <kbd>Enter</kbd> to scrub & copy immediately.

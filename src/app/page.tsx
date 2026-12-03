@@ -56,10 +56,20 @@ export default function HomePage() {
     <div className="min-h-screen flex flex-col bg-[#0b0d13]">
       <Navbar
         activeTab={activeTab}
-        setActiveTab={setActiveTab}
+        setActiveTab={(tab) => {
+          setShowHistoryModal(false);
+          setShowTermsModal(false);
+          setActiveTab(tab);
+        }}
         recordCount={recordCount}
-        onOpenHistory={() => setShowHistoryModal(true)}
-        onOpenTerms={() => setShowTermsModal(true)}
+        onOpenHistory={() => {
+          setShowTermsModal(false);
+          setShowHistoryModal(true);
+        }}
+        onOpenTerms={() => {
+          setShowHistoryModal(false);
+          setShowTermsModal(true);
+        }}
       />
 
       {/* Main Workspaces (Only primary tools - consistent layout, zero jumping) */}

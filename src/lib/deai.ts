@@ -57,7 +57,7 @@ export function cleanAiResponse(text: string, options: DeAiOptions = {}): string
   let result = text.replace(
     /^ {0,3}((`|~)\2{2,})(?!\2)[^\r\n]*\r?\n([\s\S]*?)(?:^ {0,3}\1\2*[ \t]*(?=\r?$)|(?![\s\S]))|(?<!`)(`+)(?!`)([^\r\n]*?)(?<!`)\4(?!`)|\bhttps?:\/\/(?:\[[^\]\s]+\][^\s()[\]<>"']*|[^\s()[\]<>"']+)|\u0000/gim,
     (match, _fence, _fenceChar, block: string | undefined, _ticks, inline: string | undefined) => {
-      const value = stripMarkdown ? (block ?? inline ?? match) : match;
+      const value = stripMarkdown ? (block ?? (inline ? inline.trim() : inline) ?? match) : match;
       let index = protectedIndexes.get(value);
       if (index === undefined) {
         index = protectedText.push(value) - 1;
@@ -116,16 +116,22 @@ export function cleanAiResponse(text: string, options: DeAiOptions = {}): string
 
   // 4. Strip Markdown formatting
   if (stripMarkdown) {
-    // Remove markdown headers: # Title, ## Title -> Title
-    result = result.replace(/^#{1,6}[ \t]+(.+)$/gm, (_match, heading: string) => {
-      const words = heading.trim().split(/\s+/);
-      const isTitleCased = words.every(w => {
+    const formatHeading = (heading: string) => {
+      const clean = heading.replace(/\*\*/g, "").trim();
+      const words = clean.split(/\s+/);
+      const isTitleCased = words.length > 0 && words.every((w) => {
         const firstLetter = w.match(/[a-zA-Z]/);
         return !firstLetter || firstLetter[0] === firstLetter[0].toUpperCase();
       });
-      const finalHeading = isTitleCased ? heading.toLowerCase() : heading;
+      const finalHeading = isTitleCased ? clean.toLowerCase() : clean;
       return finalHeading.endsWith(":") ? finalHeading : `${finalHeading}:`;
-    });
+    };
+
+    // Remove markdown headers: # Title, ## Title -> Title
+    result = result.replace(/^#{1,6}[ \t]+(.+)$/gm, (_match, heading: string) => formatHeading(heading));
+
+    // Standalone bold headers on their own line: **Title** or **Title:** -> Title:
+    result = result.replace(/^[\t ]*\*\*([^*]+)\*\*[:\s]*$/gm, (_match, heading: string) => formatHeading(heading));
 
     // Remove bold and italics: **text** -> text, *text* -> text, __text__ -> text
     result = result.replace(/\*\*(.+?)\*\*/g, "$1");
@@ -194,13 +200,14 @@ export function cleanAiResponse(text: string, options: DeAiOptions = {}): string
 
   // 5. Normalize spacing & excessive blank lines
   if (normalizeSpacing) {
-    // Replace a standalone ampersand between words ("cats & dogs") with 'and'.
-    // Only when surrounded by spaces/tabs, so R&D, AT&T, &amp; and a=1&b=2 stay intact.
+    // Replace ampersand between words ("cats & dogs", "cats&dogs") with 'and'.
+    // Only literal '&' between words or when surrounded by whitespace, so R&D, AT&T, &amp; and query strings (a=1&b=2) stay intact.
+    result = result.replace(/\b([a-zA-Z]{2,})&([a-zA-Z]{2,})\b/g, "$1 and $2");
     result = result.replace(/(?<=\S)[ \t]+&[ \t]+(?=\S)/g, " and ");
     result = result.replace(/\n{3,}/g, "\n\n");
     result = result
       .split("\n")
-      .map((line) => line.trimEnd())
+      .map((line) => line.replace(/([^\s])[ \t]{2,}/g, "$1 ").trimEnd())
       .join("\n")
       .trim();
   }
