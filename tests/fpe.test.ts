@@ -21,9 +21,11 @@ test("allocates IPv4 into RFC 5737 documentation ranges preserving ports and bra
   assert.equal(allocateRfc5737Ipv4(3, "[10.0.0.3]:443"), "[192.0.2.3]:443");
 });
 
-test("allocates IPv6 into RFC 3849 2001:db8:: prefix", () => {
+test("allocates IPv6 into RFC 3849 2001:db8:: prefix preserving zone identifiers and ports", () => {
   assert.equal(allocateRfc3849Ipv6(1, "fe80::1"), "2001:db8::1");
   assert.equal(allocateRfc3849Ipv6(16, "[fe80::10]:8080"), "[2001:db8::10]:8080");
+  assert.equal(allocateRfc3849Ipv6(2, "fe80::1%en0"), "2001:db8::2%en0");
+  assert.equal(allocateRfc3849Ipv6(3, "[fe80::1%eth0]:8080"), "[2001:db8::3%eth0]:8080");
 });
 
 test("allocates IEEE 802 Locally Administered unicast MACs preserving delimiters", () => {

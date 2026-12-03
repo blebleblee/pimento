@@ -127,6 +127,7 @@ export function cleanAiResponse(text: string, options: DeAiOptions = {}): string
       if (isTitleCased) {
         finalHeading = words
           .map((w) => {
+            if (w.includes("\u0000")) return w;
             const letters = w.replace(/[^a-zA-Z]/g, "");
             // Preserve technical acronyms (2+ letters, all uppercase like AWS, IAM, API, SQL)
             if (letters.length >= 2 && letters === letters.toUpperCase()) {
@@ -220,7 +221,12 @@ export function cleanAiResponse(text: string, options: DeAiOptions = {}): string
     result = result.replace(/\n{3,}/g, "\n\n");
     result = result
       .split("\n")
-      .map((line) => line.replace(/([^\s])[ \t]{2,}/g, "$1 ").trimEnd())
+      .map((line) => {
+        if (!stripMarkdown && line.trim().startsWith("|")) {
+          return line.trimEnd();
+        }
+        return line.replace(/([^\s])[ \t]{2,}/g, "$1 ").trimEnd();
+      })
       .join("\n")
       .trim();
   }

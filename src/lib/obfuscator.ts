@@ -492,6 +492,7 @@ function assignTokens(
         cand.type === "SECRET" ||
         cand.type === "PRIVATE_KEY" ||
         cand.type === "SECRET_URL" ||
+        cand.type === "DB_URL" ||
         cand.type === "PAN" ||
         cand.type === "SSN";
 

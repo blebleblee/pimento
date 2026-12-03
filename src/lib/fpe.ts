@@ -50,8 +50,11 @@ export function allocateRfc3849Ipv6(index: number, originalValue: string): strin
   const port = portMatch ? `]:${portMatch[1]}` : hasBrackets ? "]" : "";
   const prefix = hasBrackets ? "[" : "";
 
+  const zoneMatch = originalValue.match(/%[a-zA-Z0-9_~-]+/);
+  const zone = zoneMatch ? zoneMatch[0] : "";
+
   const hexSuffix = index.toString(16);
-  const baseIp = `2001:db8::${hexSuffix}`;
+  const baseIp = `2001:db8::${hexSuffix}${zone}`;
 
   return `${prefix}${baseIp}${port}`;
 }
@@ -116,9 +119,11 @@ export function allocateDocumentationUuid(index: number): string {
 
 /**
  * Allocates a valid 16-digit test PAN with a mathematically correct Luhn check digit.
+ * Uses an 11-digit sequential offset to provide 100 billion unique, collision-free numbers.
  */
 export function allocateLuhnPan(index: number): string {
-  const base = `400000000000${String(index % 1000).padStart(3, "0")}`;
+  const offset = String(index % 100_000_000_000).padStart(11, "0");
+  const base = `4000${offset}`;
   let sum = 0;
   for (let i = 0; i < base.length; i++) {
     let digit = parseInt(base[base.length - 1 - i], 10);
@@ -143,7 +148,15 @@ export function allocateFormatPreservingToken(
   hardRedactSecrets = false
 ): FpeAllocationResult {
   // 1. True Secrets Scrubbing
-  if (hardRedactSecrets && (type === "SECRET" || type === "PRIVATE_KEY" || type === "SECRET_URL" || type === "PAN" || type === "SSN")) {
+  if (
+    hardRedactSecrets &&
+    (type === "SECRET" ||
+      type === "PRIVATE_KEY" ||
+      type === "SECRET_URL" ||
+      type === "DB_URL" ||
+      type === "PAN" ||
+      type === "SSN")
+  ) {
     if (type === "PRIVATE_KEY") {
       return {
         token: "-----BEGIN RSA PRIVATE KEY-----\n<REDACTED_PRIVATE_KEY>\n-----END RSA PRIVATE KEY-----",
@@ -152,10 +165,10 @@ export function allocateFormatPreservingToken(
     }
     if (type === "PAN") return { token: "<REDACTED_CARD>", reversible: false };
     if (type === "SSN") return { token: "<REDACTED_SSN>", reversible: false };
-    if (type === "SECRET_URL") {
-      // Redact only the authority credentials
+    if (type === "SECRET_URL" || type === "DB_URL") {
+      // Redact embedded authority credentials
       const sanitized = originalValue.replace(
-        /(https?:\/\/[^\s:@/?#"'`<>]+:)[^\s@/?#"'`<>]*(@)/,
+        /((?:[a-zA-Z0-9+.-]+):\/\/[^\s:@/?#"'`<>]+:)[^\s@/?#"'`<>]*(@)/,
         "$1<REDACTED>$2"
       );
       return { token: sanitized, reversible: false };

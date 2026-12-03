@@ -89,7 +89,12 @@ export default function HomePage() {
 
       {/* History Modal Dialog (Spacious Full-Width Experience) */}
       {showHistoryModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 lg:p-6 animate-fadeIn">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="history-dialog-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 lg:p-6 animate-fadeIn"
+        >
           {/* Backdrop */}
           <div
             onClick={() => setShowHistoryModal(false)}
@@ -106,7 +111,9 @@ export default function HomePage() {
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <h2 className="text-sm font-bold text-white">Scrubbed History &amp; Records</h2>
+                    <h2 id="history-dialog-title" className="text-sm font-bold text-white">
+                      Scrubbed History &amp; Records
+                    </h2>
                     {recordCount > 0 && (
                       <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 font-mono font-semibold">
                         {recordCount} total
@@ -145,7 +152,12 @@ export default function HomePage() {
 
       {/* Custom Terms Modal Dialog */}
       {showTermsModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 lg:p-6 animate-fadeIn">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="terms-dialog-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 lg:p-6 animate-fadeIn"
+        >
           {/* Backdrop */}
           <div
             onClick={() => setShowTermsModal(false)}
@@ -161,7 +173,9 @@ export default function HomePage() {
                   <BookOpen className="w-5 h-5" />
                 </div>
                 <div>
-                  <h2 className="text-sm font-bold text-white">Custom Terms &amp; Dictionaries</h2>
+                  <h2 id="terms-dialog-title" className="text-sm font-bold text-white">
+                    Custom Terms &amp; Dictionaries
+                  </h2>
                   <p className="text-[11px] text-gray-400">
                     Configure company names, client codenames, and token replacement overrides
                   </p>
