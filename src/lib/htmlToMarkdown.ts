@@ -164,7 +164,7 @@ function parseHtmlTables(html: string): string {
 
       while ((cellMatch = cellRegex.exec(rowContent)) !== null) {
         if (cellMatch[0].startsWith("<th")) isTh = true;
-        let text = cellMatch[1]
+        const text = cellMatch[1]
           .replace(/<strong[^>]*>([\s\S]*?)<\/strong>/gi, "**$1**")
           .replace(/<b[^>]*>([\s\S]*?)<\/b>/gi, "**$1**")
           .replace(/<code[^>]*>([\s\S]*?)<\/code>/gi, "`$1`")

@@ -60,7 +60,6 @@ export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceP
     splitRatio,
     paneHeight,
     isResizingSplit,
-    isResizingHeight,
     onSplitResizeStart,
     onHeightResizeStart,
     resetPanes,
