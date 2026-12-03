@@ -193,7 +193,7 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
       }
     }
   }, [inputText, maskIps, maskEmails, maskHostnames, maskUsers, maskSecrets, maskDbUrls,
-    maskUuids, maskMacs, useCustomTerms, saveToHistory, title, copyToClipboard, onRecordSaved]);
+    maskUuids, maskMacs, maskFinancial, useCustomTerms, saveToHistory, title, copyToClipboard, onRecordSaved]);
 
   const pasteFromClipboard = async () => {
     try {
