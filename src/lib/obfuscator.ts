@@ -1,3 +1,7 @@
+import { allocateFormatPreservingToken } from "./fpe.ts";
+
+export type ObfuscationFormatMode = "tokens" | "format-preserving";
+
 export interface ObfuscationRuleConfig {
   maskIps?: boolean;
   maskEmails?: boolean;
@@ -8,6 +12,8 @@ export interface ObfuscationRuleConfig {
   maskUuids?: boolean;
   maskMacs?: boolean;
   maskFinancial?: boolean;
+  formatMode?: ObfuscationFormatMode;
+  hardRedactSecrets?: boolean;
   useCustomTerms?: boolean;
   customTerms?: Array<{ term: string; replacement?: string | null }>;
 }
@@ -74,6 +80,8 @@ export function obfuscateText(
     maskUuids = true,
     maskMacs = true,
     maskFinancial = true,
+    formatMode = "tokens",
+    hardRedactSecrets = false,
     useCustomTerms = true,
     customTerms = [],
   } = config;
@@ -373,9 +381,13 @@ export function obfuscateText(
 
     const userLogRegex = /\b(?:user(?:name)?|login)["']?[^\S\r\n]*[:=][^\S\r\n]*(?:"((?:[^"\\\r\n]|\\[^\r\n])*)"|'((?:[^'\\\r\n]|\\[^\r\n])*)'|([\p{L}\p{N}._@\\-]+))/giu;
     while ((m = userLogRegex.exec(text)) !== null) {
-      const value = m[1] ?? m[2] ?? m[3];
+      let value = m[1] ?? m[2] ?? m[3];
       if (!value) continue;
-      const end = m.index + m[0].length - (m[3] === undefined ? 1 : 0);
+      if (m[3] !== undefined) {
+        value = value.replace(/[.,:;]+$/, "");
+      }
+      if (!value) continue;
+      const end = m.index + m[0].length - (m[3] === undefined ? 1 : (m[3].length - value.length));
       candidates.push({ type: "USER", start: end - value.length, end, value });
     }
 
@@ -431,16 +443,22 @@ export function obfuscateText(
     }
   }
 
-  const result = assignTokens(text, resolvedCandidates, true);
+  const result = assignTokens(text, resolvedCandidates, true, formatMode, hardRedactSecrets);
   if (result.matches.some((match, index) => match.token === resolvedCandidates[index].preferredReplacement) &&
       deobfuscateText(result.obfuscatedText, result.mapping) !== text) {
     // An override can be formed by adjacent replacements and ordinary text.
-    return assignTokens(text, resolvedCandidates, false);
+    return assignTokens(text, resolvedCandidates, false, formatMode, hardRedactSecrets);
   }
   return result;
 }
 
-function assignTokens(text: string, candidates: CandidateMatch[], useOverrides: boolean): ObfuscationResult {
+function assignTokens(
+  text: string,
+  candidates: CandidateMatch[],
+  useOverrides: boolean,
+  formatMode: ObfuscationFormatMode = "tokens",
+  hardRedactSecrets = false
+): ObfuscationResult {
   const typeCounters: Record<string, number> = {};
   const valueToToken = new Map<string, string>();
   const mapping: Record<string, string> = Object.create(null);
@@ -456,9 +474,32 @@ function assignTokens(text: string, candidates: CandidateMatch[], useOverrides: 
     let token = valueToToken.get(normalizedKey);
 
     if (!token) {
-      if (useOverrides && cand.preferredReplacement && !Object.hasOwn(mapping, cand.preferredReplacement) &&
-          !text.includes(cand.preferredReplacement)) {
+      let isReversible = true;
+
+      const isSecretType =
+        cand.type === "SECRET" ||
+        cand.type === "PRIVATE_KEY" ||
+        cand.type === "SECRET_URL" ||
+        cand.type === "PAN" ||
+        cand.type === "SSN";
+
+      if (hardRedactSecrets && isSecretType) {
+        const allocated = allocateFormatPreservingToken(cand.type, 1, cand.value, true);
+        token = allocated.token;
+        isReversible = false;
+      } else if (
+        useOverrides &&
+        cand.preferredReplacement &&
+        !Object.hasOwn(mapping, cand.preferredReplacement) &&
+        !text.includes(cand.preferredReplacement)
+      ) {
         token = cand.preferredReplacement;
+      } else if (formatMode === "format-preserving") {
+        const count = (typeCounters[cand.type] || 0) + 1;
+        typeCounters[cand.type] = count;
+        const allocated = allocateFormatPreservingToken(cand.type, count, cand.value, hardRedactSecrets);
+        token = allocated.token;
+        isReversible = allocated.reversible;
       } else {
         let count = typeCounters[cand.type] || 0;
         do {
@@ -466,9 +507,12 @@ function assignTokens(text: string, candidates: CandidateMatch[], useOverrides: 
         } while (originalTokens.has(token) || preferredTokens.has(token));
         typeCounters[cand.type] = count;
       }
+
       valueToToken.set(normalizedKey, token);
-      mapping[token] = cand.value;
-      reverseMapping[cand.value] = token;
+      if (isReversible) {
+        mapping[token] = cand.value;
+        reverseMapping[cand.value] = token;
+      }
     }
 
     stats[cand.type] = (stats[cand.type] || 0) + 1;

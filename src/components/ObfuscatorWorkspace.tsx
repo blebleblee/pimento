@@ -21,10 +21,11 @@ import {
   GripHorizontal,
   RotateCcw,
   ShieldOff,
+  ShieldAlert,
   AlertCircle,
   FileText,
 } from "lucide-react";
-import { ObfuscationResult, obfuscateText } from "@/lib/obfuscator";
+import { ObfuscationResult, obfuscateText, type ObfuscationFormatMode } from "@/lib/obfuscator";
 import { useResizable } from "@/lib/useResizable";
 import { usePersistedState } from "@/lib/usePersistedState";
 
@@ -67,6 +68,11 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
   const [maskMacs, setMaskMacs] = usePersistedState<boolean>("pimento_pref_mask_macs", true);
   const [maskFinancial, setMaskFinancial] = usePersistedState<boolean>("pimento_pref_mask_financial", true);
   const [useCustomTerms, setUseCustomTerms] = usePersistedState<boolean>("pimento_pref_custom_terms", true);
+
+  // Format mode: "tokens" ([TAG_N]) vs "format-preserving" (RFC 5737 IPs, cluster.internal, operator usernames)
+  const [formatMode, setFormatMode] = usePersistedState<ObfuscationFormatMode>("pimento_pref_format_mode", "tokens");
+  // True Secrets Scrubbing: Permanent <REDACTED> omitting secrets from dictionary
+  const [hardRedactSecrets, setHardRedactSecrets] = usePersistedState<boolean>("pimento_pref_hard_redact_secrets", false);
 
   // Storage / Privacy options
   const [saveToHistory, setSaveToHistory] = usePersistedState<boolean>("pimento_pref_save_to_history", false);
@@ -113,7 +119,7 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
       activeRequest.current = null;
     };
   }, [inputText, maskIps, maskEmails, maskHostnames, maskUsers, maskSecrets,
-    maskDbUrls, maskUuids, maskMacs, maskFinancial, useCustomTerms]);
+    maskDbUrls, maskUuids, maskMacs, maskFinancial, formatMode, hardRedactSecrets, useCustomTerms]);
 
   const copyToClipboard = useCallback(async (textToCopy?: string) => {
     const text = textToCopy ?? result?.obfuscatedText;
@@ -139,7 +145,7 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
 
     const config = {
       maskIps, maskEmails, maskHostnames, maskUsers, maskSecrets, maskDbUrls,
-      maskUuids, maskMacs, maskFinancial, useCustomTerms,
+      maskUuids, maskMacs, maskFinancial, formatMode, hardRedactSecrets, useCustomTerms,
     };
 
     try {
@@ -193,7 +199,7 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
       }
     }
   }, [inputText, maskIps, maskEmails, maskHostnames, maskUsers, maskSecrets, maskDbUrls,
-    maskUuids, maskMacs, maskFinancial, useCustomTerms, saveToHistory, title, copyToClipboard, onRecordSaved]);
+    maskUuids, maskMacs, maskFinancial, formatMode, hardRedactSecrets, useCustomTerms, saveToHistory, title, copyToClipboard, onRecordSaved]);
 
   const pasteFromClipboard = async () => {
     try {
@@ -356,8 +362,57 @@ export function ObfuscatorWorkspace({ onRecordSaved }: ObfuscatorWorkspaceProps)
           ))}
         </div>
 
-        {/* Right Side Layout Switcher & Reset */}
-        <div className="flex items-center gap-2">
+        {/* Right Side Options: Format Mode, Hard Redaction, Reset & Layout */}
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Format Mode Selector: Tokens vs Format-Preserving */}
+          <div className="flex items-center gap-1 bg-[#0b0d13] p-1 rounded-xl border border-gray-800 text-xs font-medium select-none">
+            <button
+              onClick={() => setFormatMode("tokens")}
+              title="Explicit Tokens Mode (e.g. [IP_1], [HOST_1]) - Best for sharing and human audit"
+              className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                formatMode === "tokens"
+                  ? "bg-gray-800 text-white shadow-sm"
+                  : "text-gray-400 hover:text-white"
+              }`}
+            >
+              Tokens [TAG]
+            </button>
+            <button
+              onClick={() => setFormatMode("format-preserving")}
+              title="Format-Preserving Mode (RFC 5737 IPs, cluster.internal, operator usernames) - Best for tools, SIEMs & parsers"
+              className={`px-2.5 py-1 rounded-lg transition cursor-pointer flex items-center gap-1 ${
+                formatMode === "format-preserving"
+                  ? "bg-emerald-600 text-white shadow-sm"
+                  : "text-gray-400 hover:text-white"
+              }`}
+            >
+              <span>Format-Preserving</span>
+            </button>
+          </div>
+
+          {/* Hard Redact Secrets Toggle */}
+          <button
+            onClick={() => setHardRedactSecrets((prev) => !prev)}
+            title={
+              hardRedactSecrets
+                ? "Permanent Secrets Redaction Active: Passwords, keys, and cards permanently scrubbed to <REDACTED_*> and omitted from dictionary (Click to use reversible tokens)"
+                : "Reversible Secrets Mode: Passwords and keys mapped to tokens in dictionary (Click for permanent one-way redaction)"
+            }
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition cursor-pointer select-none ${
+              hardRedactSecrets
+                ? "bg-rose-500/10 border-rose-500/30 text-rose-300 shadow-sm"
+                : "bg-transparent border-gray-800 text-gray-400 hover:text-gray-300 hover:border-gray-700"
+            }`}
+          >
+            <ShieldAlert className="w-3.5 h-3.5 text-rose-400" />
+            <span className="hidden xl:inline">
+              {hardRedactSecrets ? "Hard Redact Secrets" : "Hard Redact: Off"}
+            </span>
+            <span className="xl:hidden">
+              {hardRedactSecrets ? "Hard Redact" : "Redact: Off"}
+            </span>
+          </button>
+
           {/* Reset Pane Sizes */}
           <button
             onClick={resetPanes}

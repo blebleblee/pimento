@@ -7,10 +7,23 @@
 ## ✨ Features
 
 ### 🛡️ 1. Multi-Entity Log Obfuscator
+- **Dual Output Formats:**
+  - **Explicit Tokens Mode (`[TAG_N]`):** Default mode. Ideal for Jira, Slack, AI portals, and human audits where reviewers need immediate visual confirmation that an entity was scrubbed.
+  - **Format-Preserving Bidirectional Pseudonymization (FPE Mode):** Reallocates entities into syntactically valid synthetic formats ideal for strict parsers, Wireshark, SIEMs, and automation scripts:
+    - **IP Addresses:** Reallocated into RFC 5737 documentation blocks (`192.0.2.x`, `198.51.100.x`, `203.0.113.x` for IPv4; RFC 3849 `2001:db8::x` for IPv6) preserving ports.
+    - **Hostnames & Domains:** Mapped cleanly to `*.cluster.internal` (e.g. `edge-01.cluster.internal`).
+    - **MAC Addresses:** Translated into valid IEEE 802 Locally Administered unicast MACs (`02:00:00:00:XX:YY`).
+    - **Usernames:** Mapped cleanly to `operator-01`, `operator-02`, preserving `@` mentions.
+    - **Emails:** Mapped into RFC 2606 reserved documentation addresses (`operator-01@example.com`).
+- **True Secrets Scrubbing (Hard Redact):**
+  - Toggle permanent one-way redaction for passwords, API keys, tokens, and private keys (`<REDACTED_SECRET>`, `<REDACTED_PRIVATE_KEY>`).
+  - True data minimization: scrubbed secrets are permanently omitted from the reverse dictionary so they cannot be restored.
+- **Financial & Identity Protection:** Redacts US SSNs and Payment Card Numbers (PAN) using Luhn algorithm verification.
+- **Vendor API Key Detection:** Natively identifies structured API keys from GitHub (`ghp_...`, `github_pat_...`), OpenAI (`sk-...`), Stripe (`sk_live_...`, `rk_test_...`), Slack (`xoxb-...`), and Google Cloud (`AIza...`).
 - **IP Addresses:** Consistent masking for IPv4 & IPv6 with optional port numbers (e.g. `192.168.1.50:9200` → `[IP_1]`).
 - **Emails:** Mask email addresses consistently (e.g. `john.doe@company.com` → `[EMAIL_1]`).
 - **Hostnames & FQDNs:** Masks internal domains (`*.internal`, `*.corp`, `*.local`, `*.cluster.local`, etc.) while preserving public reference domains (`github.com`, `google.com`).
-- **Usernames & Paths:** Masks Linux paths (`/home/username`), macOS paths (`/Users/username`), Windows paths (`C:\Users\username`), and common log key-value pairs (`user="jdoe"`).
+- **Usernames & Paths:** Masks Linux paths (`/home/username`), macOS paths (`/Users/username`), Windows paths (`C:\Users\username`), `@username` mentions, and common log key-value pairs (`user="jdoe"`).
 - **Secrets & Credentials:** Bearer tokens, JWTs, AWS Access Keys (`AKIA...`), private key PEM blocks, and password assignments (`password=...`, `apiKey:...`).
 - **Database Connection Strings:** Database URLs (`postgres://`, `mysql://`, `mongodb://`, etc.) with embedded credentials.
 - **UUIDs / GUIDs & MACs:** Entity detection preserving structural syntax.

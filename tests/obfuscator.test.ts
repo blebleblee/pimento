@@ -248,3 +248,32 @@ test("masks complete encrypted tokens and IPv6 endpoints including zone and port
   assert.equal(result.obfuscatedText, "[SECRET_1] connected to [IP_1] and [IP_2]");
   assert.equal(deobfuscateText(result.obfuscatedText, result.mapping), input);
 });
+
+test("supports format-preserving bidirectional pseudonymization (FPE mode)", () => {
+  const input = "Connection from 10.20.30.40 to app07edge01.corp.example.net (00:1A:2B:3C:4D:5E) by user=johndoe.";
+  const result = obfuscateText(input, { formatMode: "format-preserving" });
+
+  // Format is preserved: valid RFC 5737 IP, valid cluster hostname, valid local MAC, operator username
+  assert.equal(
+    result.obfuscatedText,
+    "Connection from 192.0.2.1 to edge-01.cluster.internal (02:00:00:00:00:01) by user=operator-01."
+  );
+
+  // Verifies bidirectional restoration
+  const restored = deobfuscateText(result.obfuscatedText, result.mapping);
+  assert.equal(restored, input);
+});
+
+test("permanently redacts secrets when hardRedactSecrets is enabled", () => {
+  const input = "password=SuperSecretPassword123 Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.e30.test-_";
+  const result = obfuscateText(input, { hardRedactSecrets: true });
+
+  assert.equal(result.obfuscatedText, "password=<REDACTED_SECRET> Authorization: Bearer <REDACTED_SECRET>");
+
+  // True data minimization: secrets are NOT included in dictionary
+  assert.equal(Object.keys(result.mapping).length, 0);
+
+  // Cannot be restored
+  const restored = deobfuscateText(result.obfuscatedText, result.mapping);
+  assert.equal(restored, result.obfuscatedText);
+});

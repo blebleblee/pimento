@@ -27,8 +27,19 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Invalid obfuscation options" }, { status: 400 });
     }
 
-    const flags = ["maskIps", "maskEmails", "maskHostnames", "maskUsers", "maskSecrets",
-      "maskDbUrls", "maskUuids", "maskMacs", "maskFinancial", "useCustomTerms"] as const;
+    const flags = [
+      "maskIps",
+      "maskEmails",
+      "maskHostnames",
+      "maskUsers",
+      "maskSecrets",
+      "maskDbUrls",
+      "maskUuids",
+      "maskMacs",
+      "maskFinancial",
+      "hardRedactSecrets",
+      "useCustomTerms",
+    ] as const;
     const mergedConfig: ObfuscationRuleConfig = {};
     for (const flag of flags) {
       const value = config[flag];
@@ -36,6 +47,13 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: `Invalid option: ${flag}` }, { status: 400 });
       }
       mergedConfig[flag] = value;
+    }
+
+    if (config.formatMode !== undefined) {
+      if (config.formatMode !== "tokens" && config.formatMode !== "format-preserving") {
+        return NextResponse.json({ error: "Invalid formatMode" }, { status: 400 });
+      }
+      mergedConfig.formatMode = config.formatMode;
     }
 
     const { customTerms = [] } = config;
