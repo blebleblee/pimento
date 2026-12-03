@@ -117,8 +117,15 @@ export function cleanAiResponse(text: string, options: DeAiOptions = {}): string
   // 4. Strip Markdown formatting
   if (stripMarkdown) {
     // Remove markdown headers: # Title, ## Title -> Title
-    result = result.replace(/^#{1,6}[ \t]+(.+)$/gm, (_match, heading: string) =>
-      heading.endsWith(":") ? heading : `${heading}:`);
+    result = result.replace(/^#{1,6}[ \t]+(.+)$/gm, (_match, heading: string) => {
+      const words = heading.trim().split(/\s+/);
+      const isTitleCased = words.every(w => {
+        const firstLetter = w.match(/[a-zA-Z]/);
+        return !firstLetter || firstLetter[0] === firstLetter[0].toUpperCase();
+      });
+      const finalHeading = isTitleCased ? heading.toLowerCase() : heading;
+      return finalHeading.endsWith(":") ? finalHeading : `${finalHeading}:`;
+    });
 
     // Remove bold and italics: **text** -> text, *text* -> text, __text__ -> text
     result = result.replace(/\*\*(.+?)\*\*/g, "$1");
@@ -187,6 +194,9 @@ export function cleanAiResponse(text: string, options: DeAiOptions = {}): string
 
   // 5. Normalize spacing & excessive blank lines
   if (normalizeSpacing) {
+    // Replace a standalone ampersand between words ("cats & dogs") with 'and'.
+    // Only when surrounded by spaces/tabs, so R&D, AT&T, &amp; and a=1&b=2 stay intact.
+    result = result.replace(/(?<=\S)[ \t]+&[ \t]+(?=\S)/g, " and ");
     result = result.replace(/\n{3,}/g, "\n\n");
     result = result
       .split("\n")

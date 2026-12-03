@@ -113,7 +113,7 @@ function walkDomNode(node: Node): string {
         return childText;
       }
       const trimmed = childText.trim();
-      return trimmed ? ` \`${trimmed}\` ` : "";
+      return trimmed ? `\`${trimmed}\`` : "";
     }
     case "li":
       return `\n* ${childText.trim()}`;
@@ -217,7 +217,7 @@ function fallbackHtmlToMarkdown(html: string): string {
   // Code blocks & inline code
   md = md.replace(/<pre[^>]*><code[^>]*>([\s\S]*?)<\/code><\/pre>/gi, "\n\n```\n$1\n```\n\n");
   md = md.replace(/<pre[^>]*>([\s\S]*?)<\/pre>/gi, "\n\n```\n$1\n```\n\n");
-  md = md.replace(/<code[^>]*>([\s\S]*?)<\/code>/gi, " `$1` ");
+  md = md.replace(/<code[^>]*>([\s\S]*?)<\/code>/gi, "`$1`");
 
   // Bold & italics
   md = md.replace(/<(?:strong|b)[^>]*>([\s\S]*?)<\/(?:strong|b)>/gi, "**$1**");

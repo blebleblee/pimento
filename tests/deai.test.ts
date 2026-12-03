@@ -38,7 +38,7 @@ You need to run \`kubectl rollout restart\` in order to apply the changes.
   assert.ok(!cleaned.includes("###"));
   assert.ok(!cleaned.includes("**"));
   assert.ok(!cleaned.includes("`"));
-  assert.ok(cleaned.includes("Resolution Steps:"));
+  assert.ok(cleaned.includes("resolution steps:"));
   assert.ok(cleaned.includes("1. Restart the pod:"));
   assert.ok(cleaned.includes("to apply the changes"));
   assert.ok(cleaned.includes("- Check if port 8080 is accessible."));
@@ -95,4 +95,20 @@ test("preserves nested fences, tilde fences, inline code and URL paths", () => {
 test("preserves an unclosed fenced sample and line breaks around dashes", () => {
   const input = "Header —\nSecond line\n\n```text\n  utilize — literal";
   assert.equal(cleanAiResponse(input), "Header -\nSecond line\n\n  utilize — literal");
+});
+
+test("replaces standalone ampersands with 'and' but leaves embedded ones alone", () => {
+  const input = "Logs & metrics are collected by R&D for AT&T. See example.com/search?a=1&b=2 and use &amp; in HTML.";
+  const cleaned = cleanAiResponse(input);
+  assert.ok(cleaned.includes("Logs and metrics"));
+  assert.ok(cleaned.includes("R&D"));
+  assert.ok(cleaned.includes("AT&T"));
+  assert.ok(cleaned.includes("a=1&b=2"));
+  assert.ok(cleaned.includes("&amp;"));
+});
+
+test("keeps ampersands inside code untouched", () => {
+  const input = "Run `make build && make test` then deploy.";
+  const cleaned = cleanAiResponse(input, { stripMarkdown: false });
+  assert.ok(cleaned.includes("make build && make test"));
 });
