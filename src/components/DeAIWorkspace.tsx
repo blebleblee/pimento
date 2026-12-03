@@ -159,10 +159,18 @@ export function DeAIWorkspace() {
     deobfuscateTokens, selectedRecordId, dictionary]);
 
   useEffect(() => {
-    handleClean();
-  }, [handleClean]);
+    // Immediate clean if text is empty or short; debounce for longer inputs
+    if (!inputText || inputText.length < 500) {
+      handleClean();
+      return;
+    }
+    const timer = setTimeout(() => {
+      handleClean();
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [handleClean, inputText]);
 
-  const copyForEmail = async () => {
+  const copyForEmail = useCallback(async () => {
     if (!outputText) return;
     try {
       await navigator.clipboard.writeText(outputText);
@@ -171,7 +179,22 @@ export function DeAIWorkspace() {
     } catch (err) {
       console.error("Copy failed:", err);
     }
-  };
+  }, [outputText]);
+
+  // Hotkey support: Cmd+Enter / Ctrl+Enter or Cmd+Shift+C to copy for email
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        (e.key === "Enter" || (e.shiftKey && e.key.toLowerCase() === "c"))
+      ) {
+        e.preventDefault();
+        copyForEmail();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [copyForEmail]);
 
   const downloadCleanOutput = () => {
     if (!outputText) return;
@@ -674,6 +697,7 @@ export function DeAIWorkspace() {
               <button
                 onClick={copyForEmail}
                 disabled={!outputText}
+                title="Copy for Email (Cmd+Enter or Cmd+Shift+C)"
                 className={`px-5 py-2 rounded-xl font-medium text-xs transition-all shadow-lg flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                   copied
                     ? "bg-teal-600 text-white shadow-teal-950/60 ring-2 ring-teal-400/40"
@@ -689,6 +713,9 @@ export function DeAIWorkspace() {
                   <>
                     <Copy className="w-4 h-4 text-emerald-200" />
                     <span>Copy for Email</span>
+                    <span className="hidden sm:inline text-[10px] bg-black/30 border border-white/20 px-1.5 py-0.5 rounded font-mono text-emerald-200">
+                      ⌘+↵
+                    </span>
                   </>
                 )}
               </button>

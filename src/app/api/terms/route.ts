@@ -26,11 +26,49 @@ export async function POST(request: NextRequest) {
   const denied = await authorizeRequest(request);
   if (denied) return denied;
 
-  const parsed = await readJsonObject(request, 16 * 1024);
+  const parsed = await readJsonObject(request, 128 * 1024);
   if (parsed.error) return parsed.error;
 
   try {
     const body = parsed.body;
+
+    // Handle bulk insertion
+    if (Array.isArray(body.bulk)) {
+      if (body.bulk.length === 0 || body.bulk.length > 500) {
+        return NextResponse.json(
+          { error: "Bulk import must contain between 1 and 500 terms" },
+          { status: 400 }
+        );
+      }
+
+      let count = 0;
+      for (const item of body.bulk) {
+        if (!item || typeof item !== "object") continue;
+        const record = item as Record<string, unknown>;
+        const term = typeof record.term === "string" ? record.term.trim() : "";
+        if (!term) continue;
+
+        const replacement =
+          typeof record.replacement === "string" && record.replacement.trim()
+            ? record.replacement.trim()
+            : null;
+
+        const category =
+          typeof record.category === "string" && record.category.trim()
+            ? record.category.trim()
+            : "CUSTOM";
+
+        await db.customTerm.upsert({
+          where: { term },
+          update: { replacement, category },
+          create: { term, replacement, category },
+        });
+        count++;
+      }
+
+      return NextResponse.json({ count });
+    }
+
     const { term, replacement, category = "CUSTOM" } = body;
 
     if (!term || typeof term !== "string" || !term.trim()) {

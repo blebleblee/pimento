@@ -56,8 +56,14 @@
   - **Incognito Mode:** Scrub in the browser by default. Prominent toggle at the top of the toolbar enables history saving on demand. Custom terms are fetched separately from the server.
   - DOM freeze protection: Diff view caps rendered badges at 1,500 elements for ultra-smooth scrolling on huge files.
 - **Hotkeys & Fast Actions:**
-  - Press <kbd>Cmd</kbd>/<kbd>Ctrl</kbd> + <kbd>Enter</kbd> to scrub & copy immediately.
+  - Press <kbd>Cmd</kbd>/<kbd>Ctrl</kbd> + <kbd>Enter</kbd> in Obfuscator to scrub & copy immediately.
+  - Press <kbd>Cmd</kbd>/<kbd>Ctrl</kbd> + <kbd>Enter</kbd> in De-obfuscator to restore original text.
+  - Press <kbd>Cmd</kbd>/<kbd>Ctrl</kbd> + <kbd>Enter</kbd> (or <kbd>Cmd</kbd>/<kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>C</kbd>) in deAI to copy the cleaned email text.
+  - Press <kbd>Alt</kbd> + <kbd>←</kbd> / <kbd>→</kbd> when focused on workflow tabs to reorder them via keyboard.
   - One-click copy with visual toast confirmation.
+- **Bulk Terms & Dictionary Portability:**
+  - Import custom terms in bulk from CSV or JSON format, or export all active terms to JSON.
+  - Import exported `dictionary.json` files directly into De-obfuscator's JSON Map drawer.
 
 ### 🔒 5. Authentication & Privacy
 - Single password protection via `APP_PASSWORD`.

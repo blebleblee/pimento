@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { usePersistedState } from "@/lib/usePersistedState";
 import { useResizable } from "@/lib/useResizable";
 import {
@@ -48,6 +48,7 @@ export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceP
 
   // File upload & drag-and-drop state
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const jsonFileInputRef = useRef<HTMLInputElement>(null);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
 
   // Layout & Word wrap state (matching Obfuscator & deAI)
@@ -111,7 +112,39 @@ export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceP
     }
   }, [initialMapping]);
 
-  const handleDeobfuscate = async () => {
+  // Synchronize selected session mapping into customMappingJson so users can inspect/edit it
+  useEffect(() => {
+    if (selectedRecordId === "custom") return;
+    const found = recentRecords.find((r) => r.id === selectedRecordId);
+    if (found?.mapping) {
+      try {
+        const parsed = JSON.parse(found.mapping);
+        setCustomMappingJson(JSON.stringify(parsed, null, 2));
+      } catch {
+        // ignore
+      }
+    } else {
+      const controller = new AbortController();
+      fetch(`/api/records?view=mapping&id=${encodeURIComponent(selectedRecordId)}`, {
+        signal: controller.signal,
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data?.record?.mapping && !controller.signal.aborted) {
+            try {
+              const parsed = JSON.parse(data.record.mapping);
+              setCustomMappingJson(JSON.stringify(parsed, null, 2));
+            } catch {
+              // ignore
+            }
+          }
+        })
+        .catch(() => {});
+      return () => controller.abort();
+    }
+  }, [selectedRecordId, recentRecords]);
+
+  const handleDeobfuscate = useCallback(async () => {
     if (!inputText.trim()) return;
     setLoading(true);
     setError(null);
@@ -149,7 +182,19 @@ export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceP
     } finally {
       setLoading(false);
     }
-  };
+  }, [inputText, selectedRecordId, customMappingJson, recentRecords]);
+
+  // Hotkey support: Cmd+Enter / Ctrl+Enter to de-obfuscate
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+        e.preventDefault();
+        handleDeobfuscate();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [handleDeobfuscate]);
 
   const copyRestored = async () => {
     if (!restoredText) return;
@@ -198,6 +243,25 @@ export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceP
       const file = e.target.files[0];
       const text = await file.text();
       setInputText(text);
+    }
+  };
+
+  const handleJsonFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files.length > 0) {
+      const file = e.target.files[0];
+      const text = await file.text();
+      try {
+        const parsed = JSON.parse(text);
+        if (isTokenMapping(parsed)) {
+          setCustomMappingJson(JSON.stringify(parsed, null, 2));
+          setSelectedRecordId("custom");
+          setShowCustomMapping(true);
+        } else {
+          setError("Selected file is not a valid token dictionary.");
+        }
+      } catch {
+        setError("Selected file does not contain valid JSON.");
+      }
     }
   };
 
@@ -250,6 +314,7 @@ export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceP
           <button
             onClick={handleDeobfuscate}
             disabled={loading || !inputText.trim()}
+            title="De-obfuscate to Original (Cmd+Enter)"
             className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-medium text-xs shadow-md transition flex items-center gap-2 disabled:opacity-50 cursor-pointer"
           >
             {loading ? (
@@ -258,6 +323,9 @@ export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceP
               <>
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>De-obfuscate to Original</span>
+                <span className="hidden sm:inline text-[10px] bg-black/30 border border-white/20 px-1.5 py-0.5 rounded font-mono text-emerald-200">
+                  ⌘+↵
+                </span>
               </>
             )}
           </button>
@@ -314,20 +382,32 @@ export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceP
                 Manual / Custom Token Mapping
               </h3>
             </div>
-            <button
-              onClick={() => setShowCustomMapping(false)}
-              className="text-xs text-gray-400 hover:text-white underline cursor-pointer"
-            >
-              Hide
-            </button>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => jsonFileInputRef.current?.click()}
+                className="text-xs text-emerald-400 hover:text-emerald-300 underline cursor-pointer"
+              >
+                Import JSON File
+              </button>
+              <button
+                onClick={() => setShowCustomMapping(false)}
+                className="text-xs text-gray-400 hover:text-white underline cursor-pointer"
+              >
+                Hide
+              </button>
+            </div>
           </div>
           <p className="text-[11px] text-gray-400">
-            Paste JSON token-to-value pairs, or inspect the mapping loaded from a scrubbed session.
+            Paste JSON token-to-value pairs, import a dictionary file, or inspect the mapping loaded from a scrubbed session.
           </p>
           <textarea
             disabled={loading}
             value={customMappingJson}
-            onChange={(e) => setCustomMappingJson(e.target.value)}
+            onChange={(e) => {
+              setCustomMappingJson(e.target.value);
+              setSelectedRecordId("custom");
+            }}
             rows={5}
             placeholder={`{\n  "[IP_1]": "192.168.1.10",\n  "[USER_1]": "johndoe",\n  "[SECRET_1]": "ghp_123456789"\n}`}
             className="w-full p-3 bg-[#0b0d13] border border-gray-800 rounded-xl text-gray-200 font-mono text-xs focus:outline-none focus:border-emerald-500/60 leading-relaxed"
@@ -341,13 +421,20 @@ export function DeobfuscatorWorkspace({ initialMapping }: DeobfuscatorWorkspaceP
         </div>
       )}
 
-      {/* Hidden file input */}
+      {/* Hidden file inputs */}
       <input
         ref={fileInputRef}
         type="file"
         accept=".txt,.log,.json,.csv,.har,.xml,.yaml,.yml"
         className="hidden"
         onChange={handleFileInputChange}
+      />
+      <input
+        ref={jsonFileInputRef}
+        type="file"
+        accept=".json"
+        className="hidden"
+        onChange={handleJsonFileUpload}
       />
 
       {/* Mirrored Resizable Dual Panes */}

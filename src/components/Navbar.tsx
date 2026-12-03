@@ -76,6 +76,17 @@ export function Navbar({
     setDraggedTab(null);
   };
 
+  const handleMoveTab = (tabId: ActiveTab, direction: "left" | "right") => {
+    const next = [...finalOrder];
+    const currentIndex = next.indexOf(tabId);
+    if (currentIndex === -1) return;
+    const targetIndex = direction === "left" ? currentIndex - 1 : currentIndex + 1;
+    if (targetIndex < 0 || targetIndex >= next.length) return;
+    next.splice(currentIndex, 1);
+    next.splice(targetIndex, 0, tabId);
+    setTabOrder(next);
+  };
+
   const handleLogout = async () => {
     setLogoutError(false);
     try {
@@ -132,8 +143,17 @@ export function Navbar({
                 onDragOver={handleDragOver}
                 onDrop={(e) => handleDrop(e, tab.id)}
                 onDragEnd={() => setDraggedTab(null)}
+                onKeyDown={(e) => {
+                  if (e.altKey && e.key === "ArrowLeft") {
+                    e.preventDefault();
+                    handleMoveTab(tab.id, "left");
+                  } else if (e.altKey && e.key === "ArrowRight") {
+                    e.preventDefault();
+                    handleMoveTab(tab.id, "right");
+                  }
+                }}
                 onClick={() => setActiveTab(tab.id)}
-                title={`${tab.label} (Drag to rearrange)`}
+                title={`${tab.label} (Drag or Alt+←/→ to rearrange)`}
                 className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-grab active:cursor-grabbing select-none ${
                   isBeingDragged
                     ? "opacity-50 ring-2 ring-emerald-400"
