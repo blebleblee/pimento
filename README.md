@@ -33,6 +33,7 @@
 ### ↩️ 2. Reverse De-obfuscator
 - When an AI model or Jira teammate replies using synthetic tokens (e.g. *"The issue is [USER_1] cannot reach [HOST_1]"*), paste the response here.
 - Select your target session dictionary or supply a custom JSON mapping to translate everything back into the real confidential values.
+- **Automatic Active Session Handoff:** Scrubbing on Obfuscator automatically hands off the live dictionary into De-obfuscator (`⚡ Current Scrub Session`) for instant one-click restoration without manual file export/import.
 - **Unified Layout:** Fully mirrors the Obfuscator and deAI workspaces with synchronized pane dimensions, Dictionary selector controls, drag-and-drop file upload, and text export.
 
 ### 🤖 3. De-AI Fluff & Response Humanizer
