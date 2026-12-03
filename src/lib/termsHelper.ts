@@ -52,7 +52,15 @@ export function parseBulkTerms(input: string): ParsedTerm[] {
     if (line.startsWith("#") || line.startsWith("//")) continue;
     if (/^term\s*,\s*replacement/i.test(line)) continue;
 
-    const parts = line.split(",").map((p) => p.trim().replace(/^["']|["']$/g, ""));
+    // Parse CSV line with quote awareness and optional whitespace around delimiters
+    const parts: string[] = [];
+    const fieldRegex = /(?:^|,)[ \t]*(?:"((?:[^"]|"")*)"|([^,]*))/g;
+    let match: RegExpExecArray | null;
+    while ((match = fieldRegex.exec(line)) !== null) {
+      const rawValue = match[1] !== undefined ? match[1].replace(/""/g, '"') : match[2];
+      parts.push(rawValue.trim().replace(/^["']|["']$/g, ""));
+    }
+
     const term = parts[0]?.trim();
     if (!term) continue;
 

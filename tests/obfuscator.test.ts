@@ -277,3 +277,16 @@ test("permanently redacts secrets when hardRedactSecrets is enabled", () => {
   const restored = deobfuscateText(result.obfuscatedText, result.mapping);
   assert.equal(restored, result.obfuscatedText);
 });
+
+test("preserves custom term replacement overrides even when hardRedactSecrets is enabled", () => {
+  const input = "Customer AcmeCorp logged in with password=SecretKey123";
+  const result = obfuscateText(input, {
+    hardRedactSecrets: true,
+    customTerms: [{ term: "AcmeCorp", replacement: "[CLIENT_ACME]" }],
+  });
+
+  // Custom term override is NOT dropped, while password is hard-redacted
+  assert.equal(result.obfuscatedText, "Customer [CLIENT_ACME] logged in with password=<REDACTED_SECRET>");
+  assert.equal(result.mapping["[CLIENT_ACME]"], "AcmeCorp");
+  assert.equal(Object.keys(result.mapping).length, 1);
+});

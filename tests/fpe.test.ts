@@ -8,6 +8,7 @@ import {
   allocateOperatorUsername,
   allocateDocumentationEmail,
   allocateDocumentationUuid,
+  allocateLuhnPan,
   allocateFormatPreservingToken,
 } from "../src/lib/fpe.ts";
 
@@ -62,4 +63,25 @@ test("handles true secrets scrubbing with irreversible tokens", () => {
   const reversibleSecret = allocateFormatPreservingToken("SECRET", 1, "myPassword123", false);
   assert.equal(reversibleSecret.token, "[SECRET_1]");
   assert.equal(reversibleSecret.reversible, true);
+});
+
+test("allocates format-preserving 16-digit PANs that are mathematically valid Luhn numbers", () => {
+  for (let i = 1; i <= 10; i++) {
+    const card = allocateLuhnPan(i);
+    const digits = card.replace(/-/g, "");
+    assert.equal(digits.length, 16);
+
+    let sum = 0;
+    let isAlternate = false;
+    for (let j = digits.length - 1; j >= 0; j--) {
+      let d = parseInt(digits[j], 10);
+      if (isAlternate) {
+        d *= 2;
+        if (d > 9) d -= 9;
+      }
+      sum += d;
+      isAlternate = !isAlternate;
+    }
+    assert.equal(sum % 10, 0, `Card ${card} failed Luhn validation`);
+  }
 });

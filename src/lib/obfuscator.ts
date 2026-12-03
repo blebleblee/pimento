@@ -444,8 +444,20 @@ export function obfuscateText(
   }
 
   const result = assignTokens(text, resolvedCandidates, true, formatMode, hardRedactSecrets);
-  if (result.matches.some((match, index) => match.token === resolvedCandidates[index].preferredReplacement) &&
-      deobfuscateText(result.obfuscatedText, result.mapping) !== text) {
+  const expectedDeobfuscated = hardRedactSecrets
+    ? result.matches.reduceRight(
+        (acc, m) =>
+          !result.mapping[m.token]
+            ? acc.slice(0, m.start) + m.token + acc.slice(m.end)
+            : acc,
+        text
+      )
+    : text;
+
+  if (
+    result.matches.some((match, index) => match.token === resolvedCandidates[index].preferredReplacement) &&
+    deobfuscateText(result.obfuscatedText, result.mapping) !== expectedDeobfuscated
+  ) {
     // An override can be formed by adjacent replacements and ordinary text.
     return assignTokens(text, resolvedCandidates, false, formatMode, hardRedactSecrets);
   }

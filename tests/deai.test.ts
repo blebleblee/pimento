@@ -120,11 +120,18 @@ test("collapses double spaces especially around variables and formatting", () =>
 });
 
 test("lowercases headings where all words start with capital letter", () => {
-  const input = "### Incident Analysis\n\n**Root Cause:**\nTimeout occurred.\n\n### Mixed Case heading\nDetails here.";
+  const input = "### Incident Analysis\n\n**Root Cause:**\nTimeout occurred.\n\n### Mixed Case heading\nDetails here.\n\n### AWS IAM Security Configuration\nSettings.";
   const cleaned = cleanAiResponse(input);
   assert.ok(cleaned.includes("incident analysis:"));
   assert.ok(cleaned.includes("root cause:"));
   assert.ok(cleaned.includes("Mixed Case heading:"));
+  assert.ok(cleaned.includes("AWS IAM security configuration:"));
+});
+
+test("strips single underscore italics as well as asterisks", () => {
+  const input = "This is _italic text_ and *asterisk text*.";
+  const cleaned = cleanAiResponse(input);
+  assert.equal(cleaned, "This is italic text and asterisk text.");
 });
 
 test("replaces ampersand between words even without spaces", () => {

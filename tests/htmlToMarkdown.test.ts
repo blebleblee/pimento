@@ -46,3 +46,9 @@ test("converts rich HTML tables into valid GFM Markdown tables with separators",
   assert.ok(md.includes("| :--- | :--- |"));
   assert.ok(md.includes("| **Absence of groups?** | YES (Expected Behavior) |"));
 });
+
+test("preserves links where link text equals the href url", () => {
+  const html = '<p>Visit <a href="https://example.com/docs">https://example.com/docs</a> for details.</p>';
+  const md = htmlToMarkdown(html);
+  assert.ok(md.includes("https://example.com/docs"));
+});

@@ -123,7 +123,19 @@ export function cleanAiResponse(text: string, options: DeAiOptions = {}): string
         const firstLetter = w.match(/[a-zA-Z]/);
         return !firstLetter || firstLetter[0] === firstLetter[0].toUpperCase();
       });
-      const finalHeading = isTitleCased ? clean.toLowerCase() : clean;
+      let finalHeading = clean;
+      if (isTitleCased) {
+        finalHeading = words
+          .map((w) => {
+            const letters = w.replace(/[^a-zA-Z]/g, "");
+            // Preserve technical acronyms (2+ letters, all uppercase like AWS, IAM, API, SQL)
+            if (letters.length >= 2 && letters === letters.toUpperCase()) {
+              return w;
+            }
+            return w.toLowerCase();
+          })
+          .join(" ");
+      }
       return finalHeading.endsWith(":") ? finalHeading : `${finalHeading}:`;
     };
 
@@ -133,10 +145,11 @@ export function cleanAiResponse(text: string, options: DeAiOptions = {}): string
     // Standalone bold headers on their own line: **Title** or **Title:** -> Title:
     result = result.replace(/^[\t ]*\*\*([^*]+)\*\*[:\s]*$/gm, (_match, heading: string) => formatHeading(heading));
 
-    // Remove bold and italics: **text** -> text, *text* -> text, __text__ -> text
+    // Remove bold and italics: **text** -> text, *text* -> text, __text__ -> text, _text_ -> text
     result = result.replace(/\*\*(.+?)\*\*/g, "$1");
     result = result.replace(/__(.+?)__/g, "$1");
     result = result.replace(/(?<!\*)\*(?!\*)([^\n*]+)\*(?!\*)/g, "$1");
+    result = result.replace(/(?<!_)_(?!_)([^\n_]+)_(?!_)/g, "$1");
 
     // Convert markdown bullet points (* or + or -) to clean email dashes
     result = result.replace(/^[\t ]*[*+-]\s+/gm, "- ");

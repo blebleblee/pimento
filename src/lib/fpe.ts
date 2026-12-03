@@ -115,6 +115,25 @@ export function allocateDocumentationUuid(index: number): string {
 }
 
 /**
+ * Allocates a valid 16-digit test PAN with a mathematically correct Luhn check digit.
+ */
+export function allocateLuhnPan(index: number): string {
+  const base = `400000000000${String(index % 1000).padStart(3, "0")}`;
+  let sum = 0;
+  for (let i = 0; i < base.length; i++) {
+    let digit = parseInt(base[base.length - 1 - i], 10);
+    if (i % 2 === 0) {
+      digit *= 2;
+      if (digit > 9) digit -= 9;
+    }
+    sum += digit;
+  }
+  const checkDigit = (10 - (sum % 10)) % 10;
+  const full = `${base}${checkDigit}`;
+  return `${full.slice(0, 4)}-${full.slice(4, 8)}-${full.slice(8, 12)}-${full.slice(12, 16)}`;
+}
+
+/**
  * Main allocation dispatcher for format-preserving tokens or hard-redacted secrets.
  */
 export function allocateFormatPreservingToken(
@@ -170,9 +189,8 @@ export function allocateFormatPreservingToken(
       return { token: allocateDocumentationUuid(index), reversible: true };
 
     case "PAN":
-      // Valid Luhn test PAN in standard 16-digit format (4000 0000 0000 XXXX)
       return {
-        token: `4000-0000-0000-${String(index % 10000).padStart(4, "0")}`,
+        token: allocateLuhnPan(index),
         reversible: true,
       };
 

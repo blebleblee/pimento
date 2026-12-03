@@ -41,7 +41,7 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      let count = 0;
+      const operations = [];
       for (const item of body.bulk) {
         if (!item || typeof item !== "object") continue;
         const record = item as Record<string, unknown>;
@@ -58,15 +58,20 @@ export async function POST(request: NextRequest) {
             ? record.category.trim()
             : "CUSTOM";
 
-        await db.customTerm.upsert({
-          where: { term },
-          update: { replacement, category },
-          create: { term, replacement, category },
-        });
-        count++;
+        operations.push(
+          db.customTerm.upsert({
+            where: { term },
+            update: { replacement, category },
+            create: { term, replacement, category },
+          })
+        );
       }
 
-      return NextResponse.json({ count });
+      if (operations.length > 0) {
+        await db.$transaction(operations);
+      }
+
+      return NextResponse.json({ count: operations.length });
     }
 
     const { term, replacement, category = "CUSTOM" } = body;

@@ -131,8 +131,11 @@ function walkDomNode(node: Node): string {
     case "a": {
       const href = el.getAttribute("href") || "";
       const trimmed = childText.trim();
-      if (!trimmed || trimmed === href || trimmed.startsWith("#")) {
+      if (!trimmed || trimmed.startsWith("#")) {
         return "";
+      }
+      if (trimmed === href) {
+        return href;
       }
       if (href.startsWith("#")) {
         return trimmed;

@@ -27,23 +27,29 @@ test("parses bulk terms from CSV and line-by-line inputs", () => {
     # Header comment
     term, replacement, category
     "Alpha Beta", "[ALPHA]", CLIENT
+    "Acme, Inc.", "[CLIENT_1]", CLIENT
     Gamma Delta
     Epsilon Zeta, [EPSILON]
   `;
 
   const parsed = parseBulkTerms(csv);
-  assert.equal(parsed.length, 3);
+  assert.equal(parsed.length, 4);
   assert.deepEqual(parsed[0], {
     term: "Alpha Beta",
     replacement: "[ALPHA]",
     category: "CLIENT",
   });
   assert.deepEqual(parsed[1], {
+    term: "Acme, Inc.",
+    replacement: "[CLIENT_1]",
+    category: "CLIENT",
+  });
+  assert.deepEqual(parsed[2], {
     term: "Gamma Delta",
     replacement: undefined,
     category: "CUSTOM",
   });
-  assert.deepEqual(parsed[2], {
+  assert.deepEqual(parsed[3], {
     term: "Epsilon Zeta",
     replacement: "[EPSILON]",
     category: "CUSTOM",
