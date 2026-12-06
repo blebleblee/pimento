@@ -11,6 +11,7 @@ services:
       - DATABASE_URL=file:/app/data/pimento.db
       - APP_PASSWORD=${APP_PASSWORD:?Set APP_PASSWORD}
       - AUTH_SECRET=${AUTH_SECRET:?Set AUTH_SECRET}
+      - TRUST_PROXY=${TRUST_PROXY:-false}
       - NODE_ENV=production
     volumes:
       - pimento_data:/app/data

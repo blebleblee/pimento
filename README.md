@@ -82,7 +82,7 @@
 ### 🔒 5. Authentication & Privacy
 - Single password protection via `APP_PASSWORD`.
 - Optional **"Remember me for 30 days"** session token. Changing either the password or signing key invalidates existing sessions.
-- **Per-IP Brute-Force & DoS Protection:** Sliding window rate limiting throttles failed login attempts per client IP without locking out legitimate users.
+- **Brute-Force Protection:** Failed login attempts are rate limited. By default all attempts share one limit, because forwarding headers can be forged. Set `TRUST_PROXY=true` behind a reverse proxy you control to limit each client separately.
 - **Defense-in-Depth HTTP Headers:** Out-of-the-box protection including `X-Frame-Options: DENY`, `Strict-Transport-Security` (HSTS), `X-Content-Type-Options: nosniff`, and `Permissions-Policy`.
 - Fully self-hosted: zero external telemetry or API calls.
 
@@ -145,6 +145,7 @@ Put Pimento behind an HTTPS reverse proxy and restrict direct access to the app 
 | `COOKIE_SECURE` | Auto (`true` in prod) | Set to `false` if deploying in production over plain HTTP without an SSL reverse proxy. |
 | `DATABASE_URL` | `file:/app/data/pimento.db` (Compose). Local setup uses the value in `.env`. | SQLite database connection string. |
 | `PORT` | `3000` | Port exposed by the application server. |
+| `TRUST_PROXY` | `false` | Set to `true` only when a reverse proxy you control appends the client address to `X-Forwarded-For`. Login rate limiting then applies per client instead of to all clients together. Never enable it when the app port is reachable directly. |
 
 ---
 
@@ -179,7 +180,7 @@ npm exec -- playwright install chromium
 npm run test:smoke
 ```
 
-The smoke checks start a loopback server and populate a temporary SQLite database from a legacy fixture. The Gitea workflow runs these checks alongside lint, unit tests, and the production build.
+The smoke checks start a loopback server and populate a temporary SQLite database from a legacy fixture. The GitHub Actions workflow runs these checks alongside lint, unit tests, and the production build.
 
 ---
 
@@ -193,3 +194,9 @@ Saved history contains original text and restoration dictionaries. Pimento store
   docker cp pimento:/app/data/pimento.db ./backup-pimento.db
   docker compose start pimento
   ```
+
+---
+
+## License
+
+Pimento is released under the [MIT License](LICENSE).

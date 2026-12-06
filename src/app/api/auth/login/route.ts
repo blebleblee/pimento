@@ -12,13 +12,18 @@ interface RateLimitEntry {
 
 const rateLimitMap = new Map<string, RateLimitEntry>();
 
-function getClientIp(request: Request): string {
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) {
-    const first = forwarded.split(",")[0]?.trim();
-    if (first) return first;
-  }
-  return request.headers.get("x-real-ip")?.trim() || "127.0.0.1";
+const SHARED_BUCKET = "shared";
+
+/**
+ * Forwarding headers are client-controlled unless a trusted reverse proxy sets them,
+ * so without TRUST_PROXY=true every failed attempt shares one bucket. With a trusted
+ * proxy, the rightmost X-Forwarded-For entry is the address that proxy appended.
+ */
+function getRateLimitKey(request: Request): string {
+  if (process.env.TRUST_PROXY !== "true") return SHARED_BUCKET;
+  const forwarded = request.headers.get("x-forwarded-for")?.split(",");
+  const last = forwarded?.[forwarded.length - 1]?.trim();
+  return last || SHARED_BUCKET;
 }
 
 function checkRateLimit(ip: string): { limited: boolean; retryAfterSeconds?: number } {
@@ -73,7 +78,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid login request" }, { status: 400 });
   }
 
-  const clientIp = getClientIp(request);
+  const clientIp = getRateLimitKey(request);
   const rateLimit = checkRateLimit(clientIp);
   if (rateLimit.limited) {
     return NextResponse.json(
