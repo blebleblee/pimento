@@ -29,6 +29,14 @@ interface RecordOption {
   mapping?: string;
 }
 
+function hasEntries(mapping: Record<string, string> | null | undefined): mapping is Record<string, string> {
+  return Boolean(mapping && Object.keys(mapping).length > 0);
+}
+
+function formatMapping(mapping: unknown): string {
+  return JSON.stringify(mapping, null, 2);
+}
+
 interface DeobfuscatorWorkspaceProps {
   initialMapping?: Record<string, string>;
   activeSessionMapping?: Record<string, string> | null;
@@ -44,11 +52,16 @@ export function DeobfuscatorWorkspace({
 }: DeobfuscatorWorkspaceProps) {
   const [inputText, setInputText] = useState("");
   const [recentRecords, setRecentRecords] = useState<RecordOption[]>([]);
-  const [selectedRecordId, setSelectedRecordId] = useState<string>("custom");
-  const [customMappingJson, setCustomMappingJson] = useState(() =>
-    initialMapping ? JSON.stringify(initialMapping, null, 2) : ""
+  // An active scrub session takes precedence over an initial mapping.
+  const [selectedRecordId, setSelectedRecordId] = useState<string>(() =>
+    hasEntries(activeSessionMapping) ? "active-session" : "custom"
   );
-  const [showCustomMapping, setShowCustomMapping] = useState(false);
+  const [customMappingJson, setCustomMappingJson] = useState(() =>
+    hasEntries(activeSessionMapping)
+      ? formatMapping(activeSessionMapping)
+      : initialMapping ? formatMapping(initialMapping) : ""
+  );
+  const [showCustomMapping, setShowCustomMapping] = useState(() => hasEntries(initialMapping));
   const [restoredText, setRestoredText] = useState("");
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -113,53 +126,67 @@ export function DeobfuscatorWorkspace({
     return () => controller.abort();
   }, [isActive, fetchRecent]);
 
-  useEffect(() => {
-    if (initialMapping && Object.keys(initialMapping).length > 0) {
-      setCustomMappingJson(JSON.stringify(initialMapping, null, 2));
+  // React to new props during render (https://react.dev/learn/you-might-not-need-an-effect).
+  const [prevInitialMapping, setPrevInitialMapping] = useState(initialMapping);
+  if (initialMapping !== prevInitialMapping) {
+    setPrevInitialMapping(initialMapping);
+    if (hasEntries(initialMapping)) {
+      setCustomMappingJson(formatMapping(initialMapping));
       setSelectedRecordId("custom");
       setShowCustomMapping(true);
     }
-  }, [initialMapping]);
+  }
 
   // When a new scrub is performed in Obfuscator, auto-select the active session dictionary
-  useEffect(() => {
-    if (activeSessionMapping && Object.keys(activeSessionMapping).length > 0) {
+  const [prevActiveSession, setPrevActiveSession] = useState({
+    mapping: activeSessionMapping,
+    recordId: activeSessionRecordId,
+  });
+  if (activeSessionMapping !== prevActiveSession.mapping || activeSessionRecordId !== prevActiveSession.recordId) {
+    setPrevActiveSession({ mapping: activeSessionMapping, recordId: activeSessionRecordId });
+    if (hasEntries(activeSessionMapping)) {
       setSelectedRecordId("active-session");
-      setCustomMappingJson(JSON.stringify(activeSessionMapping, null, 2));
+      setCustomMappingJson(formatMapping(activeSessionMapping));
     }
-  }, [activeSessionMapping, activeSessionRecordId]);
+  }
 
-  // Synchronize selected session mapping into customMappingJson so users can inspect/edit it
-  useEffect(() => {
-    if (selectedRecordId === "custom" || selectedRecordId === "active-session") return;
-    const found = recentRecords.find((r) => r.id === selectedRecordId);
-    if (found?.mapping) {
+  // Show the selected saved session's mapping in customMappingJson so users can inspect/edit it
+  const isSavedRecord = selectedRecordId !== "custom" && selectedRecordId !== "active-session";
+  const listedMapping = isSavedRecord
+    ? recentRecords.find((r) => r.id === selectedRecordId)?.mapping
+    : undefined;
+  const [prevSelection, setPrevSelection] = useState({ id: selectedRecordId, records: recentRecords });
+  if (selectedRecordId !== prevSelection.id || recentRecords !== prevSelection.records) {
+    setPrevSelection({ id: selectedRecordId, records: recentRecords });
+    if (listedMapping) {
       try {
-        const parsed = JSON.parse(found.mapping);
-        setCustomMappingJson(JSON.stringify(parsed, null, 2));
+        setCustomMappingJson(formatMapping(JSON.parse(listedMapping)));
       } catch {
         // ignore
       }
-    } else {
-      const controller = new AbortController();
-      fetch(`/api/records?view=mapping&id=${encodeURIComponent(selectedRecordId)}`, {
-        signal: controller.signal,
-      })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data) => {
-          if (data?.record?.mapping && !controller.signal.aborted) {
-            try {
-              const parsed = JSON.parse(data.record.mapping);
-              setCustomMappingJson(JSON.stringify(parsed, null, 2));
-            } catch {
-              // ignore
-            }
-          }
-        })
-        .catch(() => {});
-      return () => controller.abort();
     }
-  }, [selectedRecordId, recentRecords]);
+  }
+
+  // Saved sessions listed without their mapping are fetched on demand
+  useEffect(() => {
+    if (!isSavedRecord || listedMapping) return;
+    const controller = new AbortController();
+    fetch(`/api/records?view=mapping&id=${encodeURIComponent(selectedRecordId)}`, {
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.record?.mapping && !controller.signal.aborted) {
+          try {
+            setCustomMappingJson(formatMapping(JSON.parse(data.record.mapping)));
+          } catch {
+            // ignore
+          }
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [isSavedRecord, listedMapping, selectedRecordId]);
 
   const handleDeobfuscate = useCallback(async () => {
     if (!inputText.trim()) return;

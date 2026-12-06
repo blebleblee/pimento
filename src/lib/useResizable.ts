@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, useSyncExternalStore } from "react";
+
+const subscribeNever = () => () => {};
 
 export interface UseResizableOptions {
   initialRatio?: number;
@@ -48,9 +50,12 @@ export function useResizable(options: UseResizableOptions = {}): ResizableLayout
     latestValuesRef.current = { splitRatio, paneHeight };
   }, [splitRatio, paneHeight]);
 
-  // Load persisted layout preferences from localStorage on mount
-  useEffect(() => {
-    if (!storageKey || typeof window === "undefined") return;
+  // Restore persisted layout once the client has hydrated. The server and the hydration
+  // render both use the initial values, so restoring here cannot cause a hydration mismatch.
+  const isHydrated = useSyncExternalStore(subscribeNever, () => true, () => false);
+  const [restoredKey, setRestoredKey] = useState<string | null>(null);
+  if (isHydrated && storageKey && restoredKey !== storageKey) {
+    setRestoredKey(storageKey);
     try {
       const stored = localStorage.getItem(storageKey);
       let targetHeight = initialHeight;
@@ -67,8 +72,7 @@ export function useResizable(options: UseResizableOptions = {}): ResizableLayout
 
       // Clamp height for mobile viewports to prevent massive scrolling in stacked mode
       if (window.innerWidth < 1024) {
-        // 1024px is the Next.js/Tailwind lg breakpoint where we switch to row/columns
-        // Let's cap the mobile height to something reasonable if it's currently huge
+        // 1024px is the Tailwind lg breakpoint where the panes switch to columns
         targetHeight = Math.min(targetHeight, window.innerHeight * 0.55);
       }
 
@@ -76,7 +80,7 @@ export function useResizable(options: UseResizableOptions = {}): ResizableLayout
     } catch (e) {
       console.warn("Failed to read layout from localStorage", e);
     }
-  }, [storageKey, minRatio, maxRatio, minHeight, maxHeight, initialHeight]);
+  }
 
   // Listen to shared layout synchronization events so all workspaces resize together
   useEffect(() => {

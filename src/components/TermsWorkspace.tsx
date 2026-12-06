@@ -55,14 +55,12 @@ export function TermsWorkspace({ isActive }: TermsWorkspaceProps = {}) {
     }
   };
 
+  // Load once on mount, then refresh whenever the tab becomes active again.
+  const hasLoadedRef = useRef(false);
   useEffect(() => {
-    fetchTerms();
-  }, []);
-
-  useEffect(() => {
-    if (isActive) {
-      fetchTerms();
-    }
+    if (hasLoadedRef.current && !isActive) return;
+    hasLoadedRef.current = true;
+    void fetchTerms();
   }, [isActive]);
 
   const handleAddTerm = async (e: React.FormEvent) => {

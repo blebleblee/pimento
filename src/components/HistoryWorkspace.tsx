@@ -45,7 +45,9 @@ export function HistoryWorkspace({
 }: HistoryWorkspaceProps) {
   const [records, setRecords] = useState<RecordSummary[]>([]);
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
-  const [loadedRecord, setLoadedRecord] = useState<RecordItem | null>(null);
+  // The previous record stays visible while the next one loads; nothing shows without a selection.
+  const [lastLoadedRecord, setLoadedRecord] = useState<RecordItem | null>(null);
+  const loadedRecord = selectedRecordId ? lastLoadedRecord : null;
   const [totalCount, setTotalCount] = useState<number>(0);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(0);
@@ -59,7 +61,9 @@ export function HistoryWorkspace({
   );
   const [showCleanupMenu, setShowCleanupMenu] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [detailError, setDetailError] = useState<string | null>(null);
+  // Load errors are tied to the record they happened for, so a new selection starts clean.
+  const [detailFailure, setDetailFailure] = useState<{ id: string; message: string } | null>(null);
+  const detailError = detailFailure && detailFailure.id === selectedRecordId ? detailFailure.message : null;
 
   const fetchRecords = useCallback(
     async (signal?: AbortSignal) => {
@@ -106,20 +110,21 @@ export function HistoryWorkspace({
   }, [fetchRecords, refreshVersion, isActive]);
 
   useEffect(() => {
-    if (!selectedRecordId) {
-      setLoadedRecord(null);
-      return;
-    }
+    if (!selectedRecordId) return;
     const controller = new AbortController();
-    setDetailError(null);
     fetch(`/api/records?id=${encodeURIComponent(selectedRecordId)}`, { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error("Could not load this session.");
         const { record } = await response.json();
-        if (!controller.signal.aborted) setLoadedRecord(record);
+        if (!controller.signal.aborted) {
+          setLoadedRecord(record);
+          setDetailFailure(null);
+        }
       })
       .catch(() => {
-        if (!controller.signal.aborted) setDetailError("Could not load this session.");
+        if (!controller.signal.aborted) {
+          setDetailFailure({ id: selectedRecordId, message: "Could not load this session." });
+        }
       });
     return () => controller.abort();
   }, [selectedRecordId, refreshVersion]);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo, useDeferredValue } from "react";
 import {
   Sparkles,
   Copy,
@@ -81,7 +81,9 @@ export function DeAIWorkspace() {
   const [recentRecords, setRecentRecords] = useState<RecordOption[]>([]);
   const [selectedRecordId, setSelectedRecordId] = useState<string>("");
   const [dictionary, setDictionary] = useState<{ id: string; mapping: Record<string, string> } | null>(null);
-  const [dictionaryError, setDictionaryError] = useState(false);
+  // Id of the record whose dictionary failed to load; scoped to that record so it needs no reset.
+  const [dictionaryErrorId, setDictionaryErrorId] = useState<string | null>(null);
+  const dictionaryError = dictionaryErrorId !== null && dictionaryErrorId === selectedRecordId;
 
   // Drag and drop state
   const [isDraggingFile, setIsDraggingFile] = useState(false);
@@ -119,8 +121,6 @@ export function DeAIWorkspace() {
   }, []);
 
   useEffect(() => {
-    setDictionary(null);
-    setDictionaryError(false);
     if (!deobfuscateTokens || !selectedRecordId) return;
     const controller = new AbortController();
     fetch(`/api/records?view=mapping&id=${encodeURIComponent(selectedRecordId)}`, { signal: controller.signal })
@@ -129,21 +129,23 @@ export function DeAIWorkspace() {
         const { record } = await response.json();
         const mapping: unknown = JSON.parse(record.mapping);
         if (!isTokenMapping(mapping)) throw new Error("Invalid dictionary");
-        if (!controller.signal.aborted) setDictionary({ id: selectedRecordId, mapping });
+        if (!controller.signal.aborted) {
+          setDictionary({ id: selectedRecordId, mapping });
+          setDictionaryErrorId(null);
+        }
       })
       .catch(() => {
-        if (!controller.signal.aborted) setDictionaryError(true);
+        if (!controller.signal.aborted) setDictionaryErrorId(selectedRecordId);
       });
     return () => controller.abort();
   }, [deobfuscateTokens, selectedRecordId]);
 
-  const handleClean = useCallback(() => {
-    if (!inputText.trim()) {
-      setOutputText("");
-      return;
-    }
+  // Long inputs are cleaned at lower priority so typing stays responsive.
+  const deferredInput = useDeferredValue(inputText);
+  const cleanedText = useMemo(() => {
+    if (!deferredInput.trim()) return "";
 
-    let cleaned = cleanAiResponse(inputText, {
+    let cleaned = cleanAiResponse(deferredInput, {
       stripMarkdown,
       stripAiChatter,
       humanizeTone,
@@ -154,21 +156,16 @@ export function DeAIWorkspace() {
       cleaned = deobfuscateText(cleaned, dictionary.mapping);
     }
 
-    setOutputText(cleaned);
-  }, [inputText, stripMarkdown, stripAiChatter, humanizeTone, stripAiTypography,
+    return cleaned;
+  }, [deferredInput, stripMarkdown, stripAiChatter, humanizeTone, stripAiTypography,
     deobfuscateTokens, selectedRecordId, dictionary]);
 
-  useEffect(() => {
-    // Immediate clean if text is empty or short; debounce for longer inputs
-    if (!inputText || inputText.length < 500) {
-      handleClean();
-      return;
-    }
-    const timer = setTimeout(() => {
-      handleClean();
-    }, 150);
-    return () => clearTimeout(timer);
-  }, [handleClean, inputText]);
+  // The output stays editable: replace it only when the cleaned result changes.
+  const [lastCleanedText, setLastCleanedText] = useState("");
+  if (cleanedText !== lastCleanedText) {
+    setLastCleanedText(cleanedText);
+    setOutputText(cleanedText);
+  }
 
   const copyForEmail = useCallback(async () => {
     if (!outputText) return;

@@ -111,14 +111,21 @@ export function ObfuscatorWorkspace({ onRecordSaved, onScrubSuccess }: Obfuscato
     storageKey: "pimento_shared_workspace_layout",
   });
 
-  useLayoutEffect(() => {
+  // A result is only valid for the input and options that produced it: clear it during
+  // render when any of them change, and cancel any request still running for the old ones.
+  const scrubInputs = [inputText, maskIps, maskEmails, maskHostnames, maskUsers, maskSecrets,
+    maskDbUrls, maskUuids, maskMacs, maskFinancial, formatMode, hardRedactSecrets, useCustomTerms];
+  const [prevScrubInputs, setPrevScrubInputs] = useState(scrubInputs);
+  if (scrubInputs.some((value, i) => !Object.is(value, prevScrubInputs[i]))) {
+    setPrevScrubInputs(scrubInputs);
     setResult(null);
     setErrorMessage(null);
     setLoading(false);
-    return () => {
-      activeRequest.current?.abort();
-      activeRequest.current = null;
-    };
+  }
+
+  useLayoutEffect(() => () => {
+    activeRequest.current?.abort();
+    activeRequest.current = null;
   }, [inputText, maskIps, maskEmails, maskHostnames, maskUsers, maskSecrets,
     maskDbUrls, maskUuids, maskMacs, maskFinancial, formatMode, hardRedactSecrets, useCustomTerms]);
 
