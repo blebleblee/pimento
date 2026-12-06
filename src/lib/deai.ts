@@ -40,6 +40,8 @@ const HUMAN_REPLACEMENTS: Array<[RegExp, string]> = [
   [/\ba myriad of\b/gi, "many"],
 ];
 
+const SCRUBBER_TOKEN = /^(?:\[[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\]|<REDACTED(?:_[A-Z0-9]+)+>)$/;
+
 export function cleanAiResponse(text: string, options: DeAiOptions = {}): string {
   if (!text) return "";
 
@@ -51,12 +53,15 @@ export function cleanAiResponse(text: string, options: DeAiOptions = {}): string
     normalizeSpacing = true,
   } = options;
 
-  // Protect code and URLs from transformations intended for prose.
+  // Protect code, URLs and scrubber tokens ([SECRET_1], [LEGACY_PROJECT], <REDACTED_SECRET>)
+  // from transformations intended for prose, so tokens survive for de-obfuscation.
   const protectedText: string[] = [];
   const protectedIndexes = new Map<string, number>();
   let result = text.replace(
-    /^ {0,3}((`|~)\2{2,})(?!\2)[^\r\n]*\r?\n([\s\S]*?)(?:^ {0,3}\1\2*[ \t]*(?=\r?$)|(?![\s\S]))|(?<!`)(`+)(?!`)([^\r\n]*?)(?<!`)\4(?!`)|\bhttps?:\/\/(?:\[[^\]\s]+\][^\s()[\]<>"']*|[^\s()[\]<>"']+)|\u0000/gim,
+    /^ {0,3}((`|~)\2{2,})(?!\2)[^\r\n]*\r?\n([\s\S]*?)(?:^ {0,3}\1\2*[ \t]*(?=\r?$)|(?![\s\S]))|(?<!`)(`+)(?!`)([^\r\n]*?)(?<!`)\4(?!`)|\bhttps?:\/\/(?:\[[^\]\s]+\][^\s()[\]<>"']*|[^\s()[\]<>"']+)|\[[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\]|<REDACTED(?:_[A-Z0-9]+)+>|\u0000/gim,
     (match, _fence, _fenceChar, block: string | undefined, _ticks, inline: string | undefined) => {
+      // The pattern is case-insensitive for code fences; tokens must match exactly.
+      if ((match[0] === "[" || match[0] === "<") && !SCRUBBER_TOKEN.test(match)) return match;
       const value = stripMarkdown ? (block ?? (inline ? inline.trim() : inline) ?? match) : match;
       let index = protectedIndexes.get(value);
       if (index === undefined) {
@@ -150,7 +155,8 @@ export function cleanAiResponse(text: string, options: DeAiOptions = {}): string
     result = result.replace(/\*\*(.+?)\*\*/g, "$1");
     result = result.replace(/__(.+?)__/g, "$1");
     result = result.replace(/(?<!\*)\*(?!\*)([^\n*]+)\*(?!\*)/g, "$1");
-    result = result.replace(/(?<!_)_(?!_)([^\n_]+)_(?!_)/g, "$1");
+    // Underscore emphasis cannot start or end inside a word (my_var, snake_case_name).
+    result = result.replace(/(?<![\p{L}\p{N}_])_(?![_\s])([^\n_]+?)(?<!\s)_(?![\p{L}\p{N}_])/gu, "$1");
 
     // Convert markdown bullet points (* or + or -) to clean email dashes
     result = result.replace(/^[\t ]*[*+-]\s+/gm, "- ");
