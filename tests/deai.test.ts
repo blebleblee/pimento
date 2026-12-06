@@ -140,3 +140,27 @@ test("replaces ampersand between words even without spaces", () => {
   assert.ok(cleaned.includes("metrics and logs"));
   assert.ok(cleaned.includes("research and development"));
 });
+
+test("keeps scrubber tokens intact so they can be de-obfuscated", () => {
+  const input = "The key was api_key=[SECRET_1] from [IP_1] for [LEGACY_PROJECT], hard redacted as <REDACTED_SECRET> and [PRIVATE_KEY_2].";
+  const cleaned = cleanAiResponse(input);
+  assert.equal(cleaned, input);
+});
+
+test("keeps tokens intact inside emphasis and headings", () => {
+  const input = "### Root Cause On [HOST_1]\n\n**[USER_1]** reached _[IP_2] via [HOST_1]_ again.";
+  const cleaned = cleanAiResponse(input);
+  assert.equal(cleaned, "root cause on [HOST_1]:\n\n[USER_1] reached [IP_2] via [HOST_1] again.");
+});
+
+test("does not treat intraword underscores as italics", () => {
+  const input = "Set my_var and other_thing, then read snake_case_name.";
+  const cleaned = cleanAiResponse(input);
+  assert.equal(cleaned, input);
+});
+
+test("still converts links whose titles contain underscores", () => {
+  const input = "See [my_doc](https://example.com/docs) and [Setup_Guide](setup.md).";
+  const cleaned = cleanAiResponse(input);
+  assert.equal(cleaned, "See my_doc (https://example.com/docs) and Setup_Guide.");
+});
